@@ -2,6 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Scoped sidebar dark theme (applied only to sidebar) */
+.sidebar-dark {
+  --sidebar-background: 240 5.9% 10%;
+  --sidebar-foreground: 240 4.8% 95.9%;
+  --sidebar-primary: 224.3 76.3% 48%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 3.7% 15.9%;
+  --sidebar-accent-foreground: 240 4.8% 95.9%;
+  --sidebar-border: 240 3.7% 15.9%;
+  --sidebar-ring: 217.2 91.2% 59.8%;
+}
+
+/* Optional: make .sidebar-dark enforce bg/text when a tailwind utility is missing */
+.sidebar-dark[data-sidebar="sidebar"],
+.sidebar-dark .bg-sidebar {
+  background: hsl(var(--sidebar-background));
+  color: hsl(var(--sidebar-foreground));
+}
+
 /* ProjecTraK Dark Theme Design System - Black & Orange */
 
 @layer base {
@@ -54,15 +73,19 @@
     --radius: 0.75rem;
 
     /* Custom design tokens */
-    --gradient-primary: linear-gradient(135deg, hsl(25 95% 53%), hsl(25 95% 63%));
+    --gradient-primary: linear-gradient(
+      135deg,
+      hsl(25 95% 53%),
+      hsl(25 95% 63%)
+    );
     --gradient-dark: linear-gradient(180deg, hsl(240 10% 3.9%), hsl(240 8% 5%));
     --gradient-card: linear-gradient(145deg, hsl(240 6% 10%), hsl(240 8% 8%));
-    
+
     /* Shadows with orange glow */
     --shadow-primary: 0 10px 30px -10px hsl(25 95% 53% / 0.3);
     --shadow-glow: 0 0 40px hsl(25 95% 63% / 0.4);
     --shadow-card: 0 4px 20px hsl(240 10% 3.9% / 0.6);
-    
+
     /* Animations */
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-bounce: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
@@ -140,22 +163,22 @@
     background: var(--gradient-card);
     box-shadow: var(--shadow-card);
   }
-  
+
   .btn-primary-glow {
     background: var(--gradient-primary);
     box-shadow: var(--shadow-primary);
     transition: var(--transition-smooth);
   }
-  
+
   .btn-primary-glow:hover {
     box-shadow: var(--shadow-glow);
     transform: translateY(-2px);
   }
-  
+
   .fade-in {
     animation: fadeIn 0.6s ease-in-out;
   }
-  
+
   @keyframes fadeIn {
     from {
       opacity: 0;

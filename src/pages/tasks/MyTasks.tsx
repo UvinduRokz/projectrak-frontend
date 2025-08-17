@@ -1,135 +1,202 @@
-import React, { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { 
-  Search, 
-  Filter, 
-  Clock, 
-  Calendar, 
+import React, { useEffect, useMemo, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import {
+  Search,
+  Filter,
+  Clock,
+  Calendar,
   ChevronDown,
   Play,
   Pause,
   CheckCircle,
   Circle,
   AlertTriangle,
-  Target
-} from 'lucide-react';
+  Target,
+} from "lucide-react";
+import { taskApi } from "@/apis/taskApi";
+import { subtaskApi } from "@/apis/subtasksApi";
+import { useAuth } from "@/hooks/useAuth";
+import type {
+  TaskResponseDto,
+  SubtaskResponseDto,
+  UpdateTaskDto,
+} from "@/shared/types/dto";
 
 const MyTasks: React.FC = () => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('all');
+  const { user, isAuthenticated, isAdmin } = useAuth();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState("all");
+  const [tasks, setTasks] = useState<TaskResponseDto[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState<Record<string, boolean>>(
+    {}
+  );
 
-  // Mock task data
-  const taskStats = [
-    { title: 'Total Tasks', value: '24', icon: Target, color: 'text-primary' },
-    { title: 'In Progress', value: '8', icon: Play, color: 'text-info' },
-    { title: 'Completed', value: '12', icon: CheckCircle, color: 'text-success' },
-    { title: 'Overdue', value: '2', icon: AlertTriangle, color: 'text-destructive' }
-  ];
+  useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const rows = await taskApi.getMyTasks();
+        if (!mounted) return;
+        setTasks(rows);
+      } catch (err) {
+        console.error("Failed loading my tasks", err);
+        setError(
+          err?.message ||
+            "Failed loading tasks. Try refreshing or check the network."
+        );
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
 
-  const tasks = [
-    {
-      id: '1',
-      title: 'Implement user authentication system',
-      description: 'Create secure login/logout functionality with JWT tokens',
-      status: 'in_progress',
-      priority: 'high',
-      project: 'E-commerce Platform',
-      version: 'v2.1.0',
-      dueDate: '2024-02-15',
-      remainingTime: '4h 30m',
-      progress: 65,
-      subtasks: [
-        { id: '1-1', title: 'Set up JWT middleware', completed: true, timeEstimate: '2h' },
-        { id: '1-2', title: 'Create login form', completed: true, timeEstimate: '1h 30m' },
-        { id: '1-3', title: 'Implement password validation', completed: false, timeEstimate: '1h' },
-        { id: '1-4', title: 'Add logout functionality', completed: false, timeEstimate: '30m' }
-      ]
-    },
-    {
-      id: '2',
-      title: 'Fix mobile responsive issues',
-      description: 'Resolve layout problems on tablet and mobile devices',
-      status: 'pending',
-      priority: 'medium',
-      project: 'Mobile App Redesign',
-      version: 'v1.2.0',
-      dueDate: '2024-02-20',
-      remainingTime: '6h',
-      progress: 0,
-      subtasks: [
-        { id: '2-1', title: 'Audit current responsive breakpoints', completed: false, timeEstimate: '2h' },
-        { id: '2-2', title: 'Fix tablet layout issues', completed: false, timeEstimate: '2h' },
-        { id: '2-3', title: 'Test on various devices', completed: false, timeEstimate: '2h' }
-      ]
-    },
-    {
-      id: '3',
-      title: 'Database optimization',
-      description: 'Optimize slow queries and add proper indexing',
-      status: 'completed',
-      priority: 'high',
-      project: 'API Integration',
-      version: 'v1.0.5',
-      dueDate: '2024-02-10',
-      remainingTime: '0h',
-      progress: 100,
-      subtasks: [
-        { id: '3-1', title: 'Identify slow queries', completed: true, timeEstimate: '3h' },
-        { id: '3-2', title: 'Add database indexes', completed: true, timeEstimate: '2h' },
-        { id: '3-3', title: 'Performance testing', completed: true, timeEstimate: '2h' }
-      ]
-    }
-  ];
+    if (isAuthenticated) load();
 
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case 'urgent': return 'bg-destructive text-destructive-foreground';
-      case 'high': return 'bg-warning text-warning-foreground';
-      case 'medium': return 'bg-info text-info-foreground';
-      case 'low': return 'bg-muted text-muted-foreground';
-      default: return 'bg-muted text-muted-foreground';
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, user?.id, isAdmin]);
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      if (activeFilter !== "all" && task.status !== activeFilter) return false;
+      if (
+        searchQuery &&
+        !task.title.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+        return false;
+      return true;
+    });
+  }, [tasks, searchQuery, activeFilter]);
+
+  function computeProgressFromSubtasks(subtasks?: SubtaskResponseDto[]) {
+    if (!subtasks || subtasks.length === 0) return 0;
+    const completed = subtasks.filter((s) => s.completed).length;
+    return Math.round((completed / subtasks.length) * 100);
+  }
+
+  const toggleSubtask = async (taskId: string, subtask: SubtaskResponseDto) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id !== taskId
+          ? t
+          : {
+              ...t,
+              subtasks: t.subtasks?.map((s) =>
+                s.id === subtask.id ? { ...s, completed: !s.completed } : s
+              ),
+              progress: computeProgressFromSubtasks(
+                t.subtasks?.map((s) =>
+                  s.id === subtask.id ? { ...s, completed: !s.completed } : s
+                )
+              ),
+            }
+      )
+    );
+
+    try {
+      await subtaskApi.update(subtask.id, { completed: !subtask.completed });
+
+      const parentTask = tasks.find((t) => t.id === taskId);
+      if (parentTask) {
+        const newProgress = computeProgressFromSubtasks(
+          parentTask.subtasks?.map((s) =>
+            s.id === subtask.id ? { ...s, completed: !s.completed } : s
+          )
+        );
+        try {
+          const updated = await taskApi.update(taskId, {
+            progress: newProgress,
+          });
+          setTasks((prev) =>
+            prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
+          );
+        } catch {
+          console.warn("Failed syncing task progress after subtask toggle.");
+        }
+      }
+    } catch (err) {
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id !== taskId
+            ? t
+            : {
+                ...t,
+                subtasks: t.subtasks?.map((s) =>
+                  s.id === subtask.id
+                    ? { ...s, completed: subtask.completed }
+                    : s
+                ),
+                progress: computeProgressFromSubtasks(
+                  t.subtasks?.map((s) =>
+                    s.id === subtask.id
+                      ? { ...s, completed: subtask.completed }
+                      : s
+                  )
+                ),
+              }
+        )
+      );
+      window.alert(
+        err?.message || "Failed updating subtask. Check your connection."
+      );
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'completed': return 'bg-success text-success-foreground';
-      case 'in_progress': return 'bg-primary text-primary-foreground';
-      case 'in_review': return 'bg-info text-info-foreground';
-      case 'pending': return 'bg-muted text-muted-foreground';
-      default: return 'bg-muted text-muted-foreground';
+  const handleTaskAction = async (taskId: string, action: string) => {
+    setActionLoading((s) => ({ ...s, [taskId]: true }));
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      setActionLoading((s) => ({ ...s, [taskId]: false }));
+      return;
     }
-  };
 
-  const filteredTasks = tasks.filter(task => {
-    if (activeFilter !== 'all' && task.status !== activeFilter) return false;
-    if (searchQuery && !task.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-    return true;
-  });
+    try {
+      let payload: Partial<UpdateTaskDto> = {};
 
-  const toggleSubtask = (taskId: string, subtaskId: string) => {
-    console.log(`Toggling subtask ${subtaskId} in task ${taskId}`);
-    // In real app, this would update the state
-  };
+      if (action === "start") {
+        payload = {
+          status: "in_progress",
+          progress: task.progress > 0 ? task.progress : 1,
+        };
+      } else if (action === "pause") {
+        payload = { status: "planning" };
+      } else if (action === "cancel") {
+        payload = { status: "cancelled" };
+      } else if (action === "complete") {
+        payload = { status: "completed", progress: 100 };
+      } else {
+        setActionLoading((s) => ({ ...s, [taskId]: false }));
+        return;
+      }
 
-  const handleTaskAction = (taskId: string, action: string) => {
-    console.log(`Task ${taskId} action: ${action}`);
-    // In real app, this would trigger API calls
+      const updated = await taskApi.update(taskId, payload);
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
+      );
+    } catch (err) {
+      console.error("Task action failed", err);
+      window.alert(err?.message || "Action failed. Try again.");
+    } finally {
+      setActionLoading((s) => ({ ...s, [taskId]: false }));
+    }
   };
 
   return (
     <div className="p-6 space-y-6 fade-in max-w-7xl mx-auto">
-      {/* Header */}
       <div className="flex justify-between items-start">
         <div>
           <h1 className="text-3xl font-bold text-foreground mb-2">My Tasks</h1>
-          <p className="text-muted-foreground">Track and manage your assigned tasks</p>
+          <p className="text-muted-foreground">
+            Track and manage your assigned tasks
+          </p>
         </div>
         <div className="flex space-x-3">
           <div className="relative">
@@ -141,133 +208,300 @@ const MyTasks: React.FC = () => {
               className="pl-10 w-64 bg-muted border-border"
             />
           </div>
-          <Button variant="dark" size="default">
+          <Button
+            variant="dark"
+            size="default"
+            onClick={() => {
+              setLoading(true);
+              taskApi
+                .getMyTasks()
+                .then((rows) => setTasks(rows))
+                .catch((err) => {
+                  console.error(err);
+                  window.alert("Failed to refresh tasks.");
+                })
+                .finally(() => setLoading(false));
+            }}
+          >
             <Filter className="h-4 w-4 mr-2" />
-            Filter
+            Refresh
           </Button>
         </div>
       </div>
 
-      {/* Stats Cards */}
+      {error ? <div className="text-destructive text-sm">{error}</div> : null}
+
+      {loading ? (
+        <div className="space-y-4">
+          <div className="h-6 w-48 bg-muted rounded" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="h-40 bg-muted/30 rounded" />
+            <div className="h-40 bg-muted/30 rounded" />
+            <div className="h-40 bg-muted/30 rounded" />
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {taskStats.map((stat, index) => (
-          <Card key={index} className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {stat.title}
-              </CardTitle>
-              <stat.icon className={`h-4 w-4 ${stat.color}`} />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-foreground">{stat.value}</div>
-            </CardContent>
-          </Card>
-        ))}
+        <Card className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Total Tasks
+            </CardTitle>
+            <Target className="h-4 w-4 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-foreground">
+              {tasks.length}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              In Progress
+            </CardTitle>
+            <Play className="h-4 w-4 text-info" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-foreground">
+              {tasks.filter((t) => t.status === "in_progress").length}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Completed
+            </CardTitle>
+            <CheckCircle className="h-4 w-4 text-success" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-foreground">
+              {tasks.filter((t) => t.status === "completed").length}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Overdue
+            </CardTitle>
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-foreground">
+              {
+                tasks.filter(
+                  (t) =>
+                    t.due_date &&
+                    new Date(t.due_date) < new Date() &&
+                    t.status !== "completed"
+                ).length
+              }
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Filter Tabs */}
-      <Tabs value={activeFilter} onValueChange={setActiveFilter} className="w-full">
-        <TabsList className="bg-muted">
-          <TabsTrigger value="all" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-            All Tasks
-          </TabsTrigger>
-          <TabsTrigger value="pending" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <button
+            onClick={() => setActiveFilter("all")}
+            className={`px-3 py-1 rounded ${
+              activeFilter === "all"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted"
+            }`}
+          >
+            All
+          </button>
+          <button
+            onClick={() => setActiveFilter("pending")}
+            className={`px-3 py-1 rounded ${
+              activeFilter === "pending"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted"
+            }`}
+          >
             Pending
-          </TabsTrigger>
-          <TabsTrigger value="in_progress" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          </button>
+          <button
+            onClick={() => setActiveFilter("in_progress")}
+            className={`px-3 py-1 rounded ${
+              activeFilter === "in_progress"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted"
+            }`}
+          >
             In Progress
-          </TabsTrigger>
-          <TabsTrigger value="in_review" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          </button>
+          <button
+            onClick={() => setActiveFilter("review")}
+            className={`px-3 py-1 rounded ${
+              activeFilter === "review"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted"
+            }`}
+          >
             In Review
-          </TabsTrigger>
-          <TabsTrigger value="completed" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          </button>
+          <button
+            onClick={() => setActiveFilter("completed")}
+            className={`px-3 py-1 rounded ${
+              activeFilter === "completed"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted"
+            }`}
+          >
             Completed
-          </TabsTrigger>
-        </TabsList>
+          </button>
+        </div>
 
-        <TabsContent value={activeFilter} className="mt-6">
-          <div className="space-y-4">
-            {filteredTasks.map((task) => (
-              <Card key={task.id} className="card-gradient border-border/50 hover:border-primary/50 transition-colors">
+        <div className="space-y-4">
+          {filteredTasks.length === 0 && !loading ? (
+            <div className="text-sm text-muted-foreground">No tasks found</div>
+          ) : (
+            filteredTasks.map((task) => (
+              <Card
+                key={task.id}
+                className="card-gradient border-border/50 hover:border-primary/50 transition-colors"
+              >
                 <CardHeader>
                   <div className="flex items-start justify-between">
                     <div className="space-y-2">
-                      <CardTitle className="text-foreground">{task.title}</CardTitle>
+                      <CardTitle className="text-foreground">
+                        {task.title}
+                      </CardTitle>
                       <div className="flex items-center space-x-2">
-                        <Badge className={getPriorityColor(task.priority)}>
+                        <Badge
+                          className={
+                            task.priority === "high"
+                              ? "bg-warning text-warning-foreground"
+                              : task.priority === "medium"
+                              ? "bg-info text-info-foreground"
+                              : "bg-muted text-muted-foreground"
+                          }
+                        >
                           {task.priority}
                         </Badge>
-                        <Badge className={getStatusColor(task.status)}>
-                          {task.status.replace('_', ' ')}
+                        <Badge
+                          className={
+                            task.status === "completed"
+                              ? "bg-success text-success-foreground"
+                              : task.status === "in_progress"
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-muted-foreground"
+                          }
+                        >
+                          {task.status.replace("_", " ")}
                         </Badge>
-                        <span className="text-sm text-muted-foreground">{task.project} • {task.version}</span>
+                        <span className="text-sm text-muted-foreground">
+                          {task.project_version_id
+                            ? `Version: ${task.project_version_id}`
+                            : ""}
+                        </span>
                       </div>
                     </div>
                     <div className="flex space-x-2">
-                      {task.status === 'in_progress' && (
+                      {task.status === "in_progress" && (
                         <Button
                           variant="dark"
                           size="sm"
-                          onClick={() => handleTaskAction(task.id, 'pause')}
+                          onClick={() => handleTaskAction(task.id, "pause")}
+                          disabled={!!actionLoading[task.id]}
                         >
                           <Pause className="h-4 w-4" />
                         </Button>
                       )}
-                      {task.status === 'pending' && (
+                      {task.status === "pending" && (
                         <Button
                           variant="glow"
                           size="sm"
-                          onClick={() => handleTaskAction(task.id, 'start')}
+                          onClick={() => handleTaskAction(task.id, "start")}
+                          disabled={!!actionLoading[task.id]}
                         >
                           <Play className="h-4 w-4" />
                         </Button>
                       )}
-                      {task.status !== 'completed' && (
+                      {task.status !== "completed" && (
                         <Button
                           variant="hero"
                           size="sm"
-                          onClick={() => handleTaskAction(task.id, 'complete')}
+                          onClick={() => handleTaskAction(task.id, "complete")}
+                          disabled={!!actionLoading[task.id]}
                         >
                           <CheckCircle className="h-4 w-4" />
                         </Button>
                       )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleTaskAction(task.id, "cancel")}
+                        disabled={!!actionLoading[task.id]}
+                      >
+                        Cancel
+                      </Button>
                     </div>
                   </div>
                 </CardHeader>
+
                 <CardContent className="space-y-4">
-                  <p className="text-muted-foreground">{task.description}</p>
-                  
+                  <p className="text-muted-foreground">
+                    {task.description ?? ""}
+                  </p>
+
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                     <div className="flex items-center space-x-2">
                       <Calendar className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-muted-foreground">Due: {task.dueDate}</span>
+                      <span className="text-muted-foreground">
+                        Due: {task.due_date ?? "—"}
+                      </span>
                     </div>
                     <div className="flex items-center space-x-2">
                       <Clock className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-muted-foreground">Remaining: {task.remainingTime}</span>
+                      <span className="text-muted-foreground">
+                        Remaining: {task.remaining_time ?? "—"}
+                      </span>
                     </div>
                     <div className="text-right">
-                      <span className="text-muted-foreground">{task.progress}% complete</span>
+                      <span className="text-muted-foreground">
+                        {Number(task.progress ?? 0)}% complete
+                      </span>
                     </div>
                   </div>
-                  
-                  <Progress value={task.progress} className="h-2" />
-                  
-                  {/* Subtasks */}
-                  <Collapsible>
-                    <CollapsibleTrigger className="flex items-center space-x-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+
+                  <Progress
+                    value={Number(task.progress ?? 0)}
+                    className="h-2"
+                  />
+
+                  <details className="mt-3">
+                    <summary className="flex items-center space-x-2 cursor-pointer text-sm text-muted-foreground">
                       <ChevronDown className="h-4 w-4" />
-                      <span>Subtasks ({task.subtasks.filter(st => st.completed).length}/{task.subtasks.length})</span>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-3 space-y-2">
-                      {task.subtasks.map((subtask) => (
-                        <div key={subtask.id} className="flex items-center justify-between p-2 bg-muted/30 rounded-md">
+                      <span>
+                        Subtasks (
+                        {task.subtasks?.filter((st) => st.completed).length ??
+                          0}
+                        /{task.subtasks?.length ?? 0})
+                      </span>
+                    </summary>
+
+                    <div className="mt-3 space-y-2">
+                      {(task.subtasks ?? []).map((subtask) => (
+                        <div
+                          key={subtask.id}
+                          className="flex items-center justify-between p-2 bg-muted/30 rounded-md"
+                        >
                           <div className="flex items-center space-x-3">
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-6 w-6 p-0"
-                              onClick={() => toggleSubtask(task.id, subtask.id)}
+                              onClick={() => toggleSubtask(task.id, subtask)}
                             >
                               {subtask.completed ? (
                                 <CheckCircle className="h-4 w-4 text-success" />
@@ -275,21 +509,34 @@ const MyTasks: React.FC = () => {
                                 <Circle className="h-4 w-4 text-muted-foreground" />
                               )}
                             </Button>
-                            <span className={`text-sm ${subtask.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                            <span
+                              className={`text-sm ${
+                                subtask.completed
+                                  ? "line-through text-muted-foreground"
+                                  : "text-foreground"
+                              }`}
+                            >
                               {subtask.title}
                             </span>
                           </div>
-                          <span className="text-xs text-muted-foreground">{subtask.timeEstimate}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {subtask.time_estimate ?? "—"}
+                          </span>
                         </div>
                       ))}
-                    </CollapsibleContent>
-                  </Collapsible>
+                      {(!task.subtasks || task.subtasks.length === 0) && (
+                        <div className="text-sm text-muted-foreground">
+                          No subtasks
+                        </div>
+                      )}
+                    </div>
+                  </details>
                 </CardContent>
               </Card>
-            ))}
-          </div>
-        </TabsContent>
-      </Tabs>
+            ))
+          )}
+        </div>
+      </div>
     </div>
   );
 };

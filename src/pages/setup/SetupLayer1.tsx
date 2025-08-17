@@ -1,57 +1,123 @@
-import React, { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Sparkles, Settings, Upload, FileText } from 'lucide-react';
+// SetupLayer1.tsx
+import React, { useState } from "react";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Sparkles, Settings, FileText } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import { projectApi } from "@/apis/projectApi";
+
+export type SetupLayer1OnNextData = {
+  projectId?: string;
+  versions?: { id?: string; version: string }[];
+};
 
 interface SetupLayer1Props {
-  onNext: () => void;
+  onNext: (data?: SetupLayer1OnNextData) => void;
 }
 
 const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
-  const [setupType, setSetupType] = useState<'automatic' | 'manual'>('automatic');
+  const { user } = useAuth();
+  const [setupType, setSetupType] = useState<"automatic" | "manual">(
+    "automatic"
+  );
   const [formData, setFormData] = useState({
-    projectName: '',
-    description: '',
-    version: '',
-    duration: '',
-    projectType: '',
-    prmFile: null as File | null
+    projectName: "",
+    description: "",
+    version: "",
+    duration: "",
+    projectType: "",
+    prmFile: null as File | null,
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData(prev => ({
-      ...prev,
-      [e.target.name]: e.target.value
-    }));
-  };
+  function handleInputChange(
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) {
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    setFormData(prev => ({
-      ...prev,
-      prmFile: file
-    }));
-  };
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setFormData((prev) => ({ ...prev, prmFile: file }));
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  function buildCreateProjectPayload() {
+    const companyId = user?.company_id;
+    if (!companyId) {
+      throw new Error("Missing company_id in authenticated user");
+    }
+
+    const payload = {
+      company_id: companyId,
+      name: formData.projectName,
+      description: formData.description || undefined,
+      versions: [],
+    };
+
+    if (formData.version && formData.version.trim() !== "") {
+      payload.versions = [
+        {
+          version: formData.version.trim(),
+          status: "planning",
+          progress: 0,
+          tasks: [],
+        },
+      ];
+    }
+
+    return payload;
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setIsLoading(true);
+    setError(null);
+    const companyId = user?.company_id;
+    if (!companyId) {
+      setError("Could not determine your company — please login again.");
+      return;
+    }
 
+    setIsLoading(true);
     try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      onNext();
-    } catch (error) {
-      console.error('Setup failed:', error);
+      const payload = buildCreateProjectPayload();
+      const createdProject = await projectApi.create(payload);
+
+      // normalize versions into { id?, version }
+      let versions: { id?: string; version: string }[] | undefined = undefined;
+      if (Array.isArray(createdProject?.versions)) {
+        versions = createdProject.versions.map((v) => ({
+          id: v?.id ?? undefined,
+          version: v?.version ?? String(v),
+        }));
+      }
+
+      const nextData: SetupLayer1OnNextData = {
+        projectId: createdProject?.id,
+        versions,
+      };
+
+      onNext(nextData);
+    } catch (err) {
+      console.error("Create project failed:", err);
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        "Failed to create project";
+      setError(msg);
     } finally {
       setIsLoading(false);
     }
-  };
+  }
 
   return (
     <div className="min-h-screen p-6 fade-in">
@@ -59,23 +125,27 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
         {/* Header */}
         <div className="text-center space-y-2">
           <h1 className="text-3xl font-bold text-foreground">Project Setup</h1>
-          <p className="text-muted-foreground">Choose how you want to set up your project</p>
+          <p className="text-muted-foreground">
+            Choose how you want to set up your project
+          </p>
         </div>
 
         {/* Setup Type Selection */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card 
+          <Card
             className={`card-gradient border-border/50 cursor-pointer transition-all hover:border-primary/50 ${
-              setupType === 'automatic' ? 'border-primary bg-primary/5' : ''
+              setupType === "automatic" ? "border-primary bg-primary/5" : ""
             }`}
-            onClick={() => setSetupType('automatic')}
+            onClick={() => setSetupType("automatic")}
           >
             <CardHeader className="text-center">
               <div className="mx-auto w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center mb-4">
                 <Sparkles className="h-6 w-6 text-primary" />
               </div>
               <CardTitle className="text-foreground">Automatic Setup</CardTitle>
-              <CardDescription>AI-powered project analysis using PRM files</CardDescription>
+              <CardDescription>
+                AI-powered project analysis using PRM files
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <ul className="space-y-2 text-sm text-muted-foreground">
@@ -99,18 +169,22 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
             </CardContent>
           </Card>
 
-          <Card 
+          <Card
             className={`card-gradient border-border/50 cursor-pointer transition-all hover:border-primary/50 ${
-              setupType === 'manual' ? 'border-primary bg-primary/5' : ''
+              setupType === "manual" ? "border-primary bg-primary/5" : ""
             }`}
-            onClick={() => setSetupType('manual')}
+            onClick={() => setSetupType("manual")}
           >
             <CardHeader className="text-center">
               <div className="mx-auto w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center mb-4">
                 <Settings className="h-6 w-6 text-primary" />
               </div>
-              <CardTitle className="text-foreground">Manual Configuration</CardTitle>
-              <CardDescription>Set up your project manually with custom settings</CardDescription>
+              <CardTitle className="text-foreground">
+                Manual Configuration
+              </CardTitle>
+              <CardDescription>
+                Set up your project manually with custom settings
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <ul className="space-y-2 text-sm text-muted-foreground">
@@ -139,7 +213,7 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
         <Card className="card-gradient border-border/50">
           <CardHeader>
             <CardTitle className="text-foreground flex items-center space-x-2">
-              {setupType === 'automatic' ? (
+              {setupType === "automatic" ? (
                 <>
                   <Sparkles className="h-5 w-5 text-primary" />
                   <span>Automatic Project Setup</span>
@@ -152,17 +226,18 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
               )}
             </CardTitle>
             <CardDescription>
-              {setupType === 'automatic' 
-                ? 'Upload your PRM files and let AI configure your project' 
-                : 'Enter your project details manually'
-              }
+              {setupType === "automatic"
+                ? "Upload your PRM files and let AI configure your project"
+                : "Enter your project details manually"}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <Label htmlFor="projectName" className="text-foreground">Project Name</Label>
+                  <Label htmlFor="projectName" className="text-foreground">
+                    Project Name
+                  </Label>
                   <Input
                     id="projectName"
                     name="projectName"
@@ -174,10 +249,12 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
                     required
                   />
                 </div>
-                
-                {setupType === 'manual' && (
+
+                {setupType === "manual" && (
                   <div className="space-y-2">
-                    <Label htmlFor="version" className="text-foreground">Version</Label>
+                    <Label htmlFor="version" className="text-foreground">
+                      Version
+                    </Label>
                     <Input
                       id="version"
                       name="version"
@@ -193,7 +270,9 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="description" className="text-foreground">Project Description</Label>
+                <Label htmlFor="description" className="text-foreground">
+                  Project Description
+                </Label>
                 <Textarea
                   id="description"
                   name="description"
@@ -205,39 +284,11 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
                 />
               </div>
 
-              {setupType === 'manual' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="duration" className="text-foreground">Project Duration</Label>
-                    <Input
-                      id="duration"
-                      name="duration"
-                      type="text"
-                      placeholder="e.g., 3 months"
-                      value={formData.duration}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                    />
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="projectType" className="text-foreground">Project Type</Label>
-                    <Input
-                      id="projectType"
-                      name="projectType"
-                      type="text"
-                      placeholder="e.g., Web Application"
-                      value={formData.projectType}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {setupType === 'automatic' && (
+              {setupType === "automatic" && (
                 <div className="space-y-2">
-                  <Label htmlFor="prmFile" className="text-foreground">Upload PRM File</Label>
+                  <Label htmlFor="prmFile" className="text-foreground">
+                    Upload PRM File
+                  </Label>
                   <div className="relative">
                     <Input
                       id="prmFile"
@@ -249,23 +300,30 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
                     />
                     <div className="mt-2 text-sm text-muted-foreground flex items-center space-x-2">
                       <FileText className="h-4 w-4" />
-                      <span>Supported formats: PDF, DOC, DOCX, TXT</span>
+                      <span>
+                        PRM upload is optional now — PRM processing will be
+                        enabled later
+                      </span>
                     </div>
                   </div>
                 </div>
               )}
 
+              {error && <div className="text-sm text-destructive">{error}</div>}
+
               <div className="flex justify-end space-x-4">
                 <Button variant="dark" type="button">
                   Cancel
                 </Button>
-                <Button 
-                  type="submit" 
-                  variant="glow" 
+                <Button
+                  type="submit"
+                  variant="glow"
                   size="lg"
                   disabled={isLoading}
                 >
-                  {isLoading ? 'Processing...' : 'Continue to Task Configuration'}
+                  {isLoading
+                    ? "Processing..."
+                    : "Continue to Task Configuration"}
                 </Button>
               </div>
             </form>

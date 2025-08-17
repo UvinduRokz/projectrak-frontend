@@ -1,73 +1,205 @@
-import React, { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Separator } from '@/components/ui/separator';
-import { Building, User, FileText, Upload, Link2 } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
+import React, { useState } from "react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
+import {
+  Building,
+  User as UserIcon,
+  FileText,
+  Upload,
+  Link2,
+} from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import type { RegisterDto } from "@/shared/types/dto";
+import { Formik, Form, FormikHelpers } from "formik";
+import * as Yup from "yup";
 
 interface SignUpProps {
   onSwitchToSignIn: () => void;
   onSuccess: () => void;
 }
 
+interface FormValues {
+  company_name: string;
+  company_domain: string;
+  company_passkey: string;
+
+  username: string;
+  email: string;
+  password: string;
+
+  // API tab:
+  users_endpoint: string;
+  users_name_key: string;
+  users_email_key: string;
+  users_headers_json: string;
+
+  // File tab:
+  json_file: File | null;
+  file_name_key: string;
+  file_email_key: string;
+}
+
 const SignUp: React.FC<SignUpProps> = ({ onSwitchToSignIn, onSuccess }) => {
-  const [formData, setFormData] = useState({
-    company_name: '',
-    company_domain: '',
-    company_passkey: '',
-    username: '',
-    email: '',
-    password: '',
-    api_endpoint: '',
-    json_file: null as File | null
+  const [source, setSource] = useState<"api" | "file">("api");
+  const [serverError, setServerError] = useState<string | null>(null);
+  const { register, login } = useAuth();
+
+  const validationSchema = Yup.object<FormValues>({
+    company_name: Yup.string().required("Required"),
+    company_domain: Yup.string()
+      .matches(
+        /^[a-zA-Z0-9][a-zA-Z0-9-]{1,61}[a-zA-Z0-9]\.[a-zA-Z]{2,}$/,
+        "Invalid domain"
+      )
+      .required("Required"),
+    company_passkey: Yup.string().required("Required"),
+    username: Yup.string().required("Required"),
+    email: Yup.string().email("Invalid").required("Required"),
+    password: Yup.string().min(8, "Min 8 chars").required("Required"),
+
+    // API mode:
+    users_endpoint: Yup.string().when([], {
+      is: () => source === "api",
+      then: (schema) =>
+        schema
+          .required("Required")
+          .test("is-valid-url", "Must be a valid URL", (value) => {
+            if (!value) return false;
+            try {
+              new URL(value);
+              return true;
+            } catch {
+              return false;
+            }
+          }),
+      otherwise: (schema) => schema.notRequired(),
+    }),
+    users_name_key: Yup.string().when([], {
+      is: () => source === "api",
+      then: (sch) => sch.required("Required"),
+    }),
+    users_email_key: Yup.string().when([], {
+      is: () => source === "api",
+      then: (sch) => sch.required("Required"),
+    }),
+    users_headers_json: Yup.string().when([], {
+      is: () => source === "api",
+      then: (sch) =>
+        sch.test(
+          "is-json",
+          "Must be valid JSON",
+          (v) =>
+            !v ||
+            (() => {
+              JSON.parse(v);
+              return true;
+            })()
+        ),
+    }),
+
+    // File mode:
+    json_file: Yup.mixed<File | null>()
+      .nullable()
+      .when([], {
+        is: () => source === "file",
+        then: (schema) => schema.required("File required"),
+        otherwise: (schema) => schema.notRequired(),
+      }),
+    file_name_key: Yup.string().when([], {
+      is: () => source === "file",
+      then: (sch) => sch.required("Required"),
+    }),
+    file_email_key: Yup.string().when([], {
+      is: () => source === "file",
+      then: (sch) => sch.required("Required"),
+    }),
   });
-  const [isLoading, setIsLoading] = useState(false);
-  const [dataSourceTab, setDataSourceTab] = useState('api');
-  
-  const { login } = useAuth();
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData(prev => ({
-      ...prev,
-      [e.target.name]: e.target.value
-    }));
+  const initialValues: FormValues = {
+    company_name: "",
+    company_domain: "",
+    company_passkey: "",
+    username: "",
+    email: "",
+    password: "",
+    users_endpoint: "",
+    users_name_key: "name",
+    users_email_key: "email",
+    users_headers_json: "",
+    json_file: null,
+    file_name_key: "name",
+    file_email_key: "email",
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    setFormData(prev => ({
-      ...prev,
-      json_file: file
-    }));
-  };
+  const handleSubmit = async (
+    values: FormValues,
+    { setSubmitting }: FormikHelpers<FormValues>
+  ) => {
+    setServerError(null);
+    setSubmitting(true);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
+    let import_config: RegisterDto["import_config"] | undefined;
 
-    try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      // Mock successful registration
-      const mockUser = {
-        id: '1',
-        email: formData.email,
-        username: formData.username,
-        role: 'admin' as const,
-        company_id: 'company-1'
+    if (source === "api") {
+      import_config = {
+        users_endpoint: values.users_endpoint,
+        users_name_key: values.users_name_key,
+        users_email_key: values.users_email_key,
+        users_headers_json: values.users_headers_json || undefined,
       };
-      
-      login('mock-token', mockUser);
-      onSuccess();
-    } catch (error) {
-      console.error('Registration failed:', error);
-    } finally {
-      setIsLoading(false);
+    } else {
+      // read the JSON file text
+      const text = await new Promise<string>((res, rej) => {
+        if (!values.json_file) return res("");
+        const reader = new FileReader();
+        reader.onload = () => res(reader.result as string);
+        reader.onerror = () => rej(reader.error);
+        reader.readAsText(values.json_file!);
+      });
+
+      import_config = {
+        json_file: text,
+        users_name_key: values.file_name_key,
+        users_email_key: values.file_email_key,
+      };
     }
+
+    const dto: RegisterDto = {
+      username: values.username,
+      email: values.email,
+      password: values.password,
+      company_name: values.company_name,
+      company_domain: values.company_domain,
+      company_passkey: values.company_passkey,
+      import_config,
+    };
+
+    const { success, message } = await register(dto);
+    if (!success) {
+      setServerError(message || "Registration failed");
+      setSubmitting(false);
+      return;
+    }
+
+    // auto-login
+    const { success: ok, message: loginMsg } = await login({
+      username: values.username,
+      password: values.password,
+    });
+    setSubmitting(false);
+
+    if (ok) onSuccess();
+    else setServerError(loginMsg || "Login after registration failed");
   };
 
   return (
@@ -75,184 +207,299 @@ const SignUp: React.FC<SignUpProps> = ({ onSwitchToSignIn, onSuccess }) => {
       <div className="w-full max-w-2xl">
         <Card className="card-gradient border-border/50">
           <CardHeader className="text-center">
-            <CardTitle className="text-2xl font-bold bg-gradient-to-r from-primary to-primary-glow bg-clip-text text-transparent">
+            <CardTitle className="text-2xl font-bold">
               Join projecTraK
             </CardTitle>
-            <CardDescription className="text-muted-foreground">
-              Create your company account and start managing projects
+            <CardDescription>
+              Create your company account and import users
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Company Information */}
-              <div className="space-y-4">
-                <div className="flex items-center space-x-2">
+            {serverError && (
+              <div className="mb-4 text-red-500 text-center">{serverError}</div>
+            )}
+
+            <Formik
+              initialValues={initialValues}
+              validationSchema={validationSchema}
+              onSubmit={handleSubmit}
+            >
+              {({
+                values,
+                errors,
+                touched,
+                handleChange,
+                handleBlur,
+                setFieldValue,
+                isSubmitting,
+              }) => (
+                <Form className="space-y-6">
+                  {/* Company Info */}
                   <Building className="h-5 w-5 text-primary" />
-                  <h3 className="text-lg font-semibold text-foreground">Company Information</h3>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="company_name" className="text-foreground">Company Name</Label>
-                    <Input
-                      id="company_name"
-                      name="company_name"
-                      type="text"
-                      placeholder="Enter company name"
-                      value={formData.company_name}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                      required
-                    />
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <Label htmlFor="company_name">Company Name</Label>
+                      <Input
+                        id="company_name"
+                        name="company_name"
+                        value={values.company_name}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.company_name && errors.company_name && (
+                        <div className="text-red-500 text-sm">
+                          {errors.company_name}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <Label htmlFor="company_domain">Domain</Label>
+                      <Input
+                        id="company_domain"
+                        name="company_domain"
+                        value={values.company_domain}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.company_domain && errors.company_domain && (
+                        <div className="text-red-500 text-sm">
+                          {errors.company_domain}
+                        </div>
+                      )}
+                    </div>
+                    <div className="md:col-span-2">
+                      <Label htmlFor="company_passkey">Passkey</Label>
+                      <Input
+                        id="company_passkey"
+                        name="company_passkey"
+                        type="password"
+                        value={values.company_passkey}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.company_passkey && errors.company_passkey && (
+                        <div className="text-red-500 text-sm">
+                          {errors.company_passkey}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="company_domain" className="text-foreground">Company Domain</Label>
-                    <Input
-                      id="company_domain"
-                      name="company_domain"
-                      type="text"
-                      placeholder="company.com"
-                      value={formData.company_domain}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                      required
-                    />
+
+                  <Separator />
+
+                  {/* Admin Account */}
+                  <UserIcon className="h-5 w-5 text-primary" />
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <Label htmlFor="username">Username</Label>
+                      <Input
+                        id="username"
+                        name="username"
+                        value={values.username}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.username && errors.username && (
+                        <div className="text-red-500 text-sm">
+                          {errors.username}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <Label htmlFor="email">Email</Label>
+                      <Input
+                        id="email"
+                        name="email"
+                        type="email"
+                        value={values.email}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.email && errors.email && (
+                        <div className="text-red-500 text-sm">
+                          {errors.email}
+                        </div>
+                      )}
+                    </div>
+                    <div className="md:col-span-2">
+                      <Label htmlFor="password">Password</Label>
+                      <Input
+                        id="password"
+                        name="password"
+                        type="password"
+                        value={values.password}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                      />
+                      {touched.password && errors.password && (
+                        <div className="text-red-500 text-sm">
+                          {errors.password}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="company_passkey" className="text-foreground">Company Passkey</Label>
-                  <Input
-                    id="company_passkey"
-                    name="company_passkey"
-                    type="password"
-                    placeholder="Create a secure passkey for employees"
-                    value={formData.company_passkey}
-                    onChange={handleInputChange}
-                    className="bg-muted border-border"
-                    required
-                  />
-                </div>
-              </div>
 
-              <Separator className="bg-border" />
+                  <Separator />
 
-              {/* Admin Account */}
-              <div className="space-y-4">
-                <div className="flex items-center space-x-2">
-                  <User className="h-5 w-5 text-primary" />
-                  <h3 className="text-lg font-semibold text-foreground">Admin Account</h3>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="username" className="text-foreground">Username</Label>
-                    <Input
-                      id="username"
-                      name="username"
-                      type="text"
-                      placeholder="Enter username"
-                      value={formData.username}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                      required
-                    />
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="email" className="text-foreground">Email</Label>
-                    <Input
-                      id="email"
-                      name="email"
-                      type="email"
-                      placeholder="admin@company.com"
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                      required
-                    />
-                  </div>
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="password" className="text-foreground">Password</Label>
-                  <Input
-                    id="password"
-                    name="password"
-                    type="password"
-                    placeholder="Create a secure password"
-                    value={formData.password}
-                    onChange={handleInputChange}
-                    className="bg-muted border-border"
-                    required
-                  />
-                </div>
-              </div>
-
-              <Separator className="bg-border" />
-
-              {/* User Data Source */}
-              <div className="space-y-4">
-                <div className="flex items-center space-x-2">
+                  {/* Data Source */}
                   <FileText className="h-5 w-5 text-primary" />
-                  <h3 className="text-lg font-semibold text-foreground">User Data Source</h3>
-                </div>
-                
-                <Tabs value={dataSourceTab} onValueChange={setDataSourceTab} className="w-full">
-                  <TabsList className="grid w-full grid-cols-2 bg-muted">
-                    <TabsTrigger value="api" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                      <Link2 className="h-4 w-4 mr-2" />
-                      API Endpoint
-                    </TabsTrigger>
-                    <TabsTrigger value="file" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                      <Upload className="h-4 w-4 mr-2" />
-                      JSON File
-                    </TabsTrigger>
-                  </TabsList>
-                  
-                  <TabsContent value="api" className="space-y-2 mt-4">
-                    <Label htmlFor="api_endpoint" className="text-foreground">API Endpoint URL</Label>
-                    <Input
-                      id="api_endpoint"
-                      name="api_endpoint"
-                      type="url"
-                      placeholder="https://api.company.com/users"
-                      value={formData.api_endpoint}
-                      onChange={handleInputChange}
-                      className="bg-muted border-border"
-                    />
-                  </TabsContent>
-                  
-                  <TabsContent value="file" className="space-y-2 mt-4">
-                    <Label htmlFor="json_file" className="text-foreground">Upload JSON File</Label>
-                    <Input
-                      id="json_file"
-                      name="json_file"
-                      type="file"
-                      accept=".json"
-                      onChange={handleFileChange}
-                      className="bg-muted border-border file:bg-primary file:text-primary-foreground file:border-0 file:rounded-md file:px-3 file:py-1"
-                    />
-                  </TabsContent>
-                </Tabs>
-              </div>
-              
-              <Button 
-                type="submit" 
-                className="w-full" 
-                variant="glow"
-                size="lg"
-                disabled={isLoading}
-              >
-                {isLoading ? 'Creating Account...' : 'Create Account'}
-              </Button>
-            </form>
-            
+                  <Tabs
+                    value={source}
+                    onValueChange={(v) => {
+                      setSource(v as "api" | "file");
+                      setFieldValue("json_file", null);
+                    }}
+                    className="w-full"
+                  >
+                    <TabsList className="grid w-full grid-cols-2 bg-muted">
+                      <TabsTrigger value="api">
+                        <Link2 className="mr-2" /> API
+                      </TabsTrigger>
+                      <TabsTrigger value="file">
+                        <Upload className="mr-2" /> JSON
+                      </TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="api" className="space-y-4">
+                      <div>
+                        <Label htmlFor="users_endpoint">Users Endpoint</Label>
+                        <Input
+                          id="users_endpoint"
+                          name="users_endpoint"
+                          value={values.users_endpoint}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                        />
+                        {touched.users_endpoint && errors.users_endpoint && (
+                          <div className="text-red-500 text-sm">
+                            {errors.users_endpoint}
+                          </div>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor="users_name_key">Name Key</Label>
+                          <Input
+                            id="users_name_key"
+                            name="users_name_key"
+                            value={values.users_name_key}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                          />
+                          {touched.users_name_key && errors.users_name_key && (
+                            <div className="text-red-500 text-sm">
+                              {errors.users_name_key}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <Label htmlFor="users_email_key">Email Key</Label>
+                          <Input
+                            id="users_email_key"
+                            name="users_email_key"
+                            value={values.users_email_key}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                          />
+                          {touched.users_email_key &&
+                            errors.users_email_key && (
+                              <div className="text-red-500 text-sm">
+                                {errors.users_email_key}
+                              </div>
+                            )}
+                        </div>
+                      </div>
+                      <div>
+                        <Label htmlFor="users_headers_json">
+                          Headers (JSON)
+                        </Label>
+                        <Input
+                          id="users_headers_json"
+                          name="users_headers_json"
+                          value={values.users_headers_json}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                        />
+                        {touched.users_headers_json &&
+                          errors.users_headers_json && (
+                            <div className="text-red-500 text-sm">
+                              {errors.users_headers_json}
+                            </div>
+                          )}
+                      </div>
+                    </TabsContent>
+
+                    <TabsContent value="file" className="space-y-4">
+                      <div>
+                        <Label htmlFor="json_file">Upload JSON</Label>
+                        <Input
+                          id="json_file"
+                          name="json_file"
+                          type="file"
+                          accept=".json"
+                          onChange={(e) =>
+                            setFieldValue(
+                              "json_file",
+                              e.currentTarget.files?.[0] || null
+                            )
+                          }
+                        />
+                        {touched.json_file && errors.json_file && (
+                          <div className="text-red-500 text-sm">
+                            {String(errors.json_file)}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <Label htmlFor="file_name_key">Name Key</Label>
+                        <Input
+                          id="file_name_key"
+                          name="file_name_key"
+                          value={values.file_name_key}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                        />
+                        {touched.file_name_key && errors.file_name_key && (
+                          <div className="text-red-500 text-sm">
+                            {errors.file_name_key}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <Label htmlFor="file_email_key">Email Key</Label>
+                        <Input
+                          id="file_email_key"
+                          name="file_email_key"
+                          value={values.file_email_key}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                        />
+                        {touched.file_email_key && errors.file_email_key && (
+                          <div className="text-red-500 text-sm">
+                            {errors.file_email_key}
+                          </div>
+                        )}
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? "Creating Account..." : "Create Account"}
+                  </Button>
+                </Form>
+              )}
+            </Formik>
+
             <div className="mt-6 text-center">
-              <span className="text-muted-foreground">Already have an account? </span>
-              <Button 
-                variant="link" 
+              <span className="text-muted-foreground">
+                Already have an account?{" "}
+              </span>
+              <Button
+                variant="link"
                 onClick={onSwitchToSignIn}
                 className="text-primary p-0 h-auto"
               >
