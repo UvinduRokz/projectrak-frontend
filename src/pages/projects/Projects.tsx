@@ -1,4 +1,3 @@
-// Projects.tsx
 import React, { useState } from "react";
 import {
   Card,
@@ -32,7 +31,7 @@ interface Project {
   teamSize: number;
   dueDate: string;
   createdAt: string;
-  versionsArray?: { id?: string; version: string }[]; // optional array
+  versionsArray?: { id?: string; version: string }[];
   tasks: number;
   completedTasks: number;
 }
@@ -60,7 +59,6 @@ const Projects: React.FC<ProjectsProps> = ({
     const projectCtx = useProject();
     loading = projectCtx.loading;
     apiProjects = projectCtx.projects.map((p: ProjectResponseDto) => {
-      // p.versions may be an array (preferred) or a number (legacy). normalize to versionsArray.
       let versionsArray: { id?: string; version: string }[] | undefined;
       if (Array.isArray(p.versions)) {
         versionsArray = p.versions.map((v) => ({
@@ -68,7 +66,7 @@ const Projects: React.FC<ProjectsProps> = ({
           version: v?.version ?? String(v),
         }));
       } else {
-        versionsArray = undefined; // fallback — can't list versions
+        versionsArray = undefined;
       }
 
       return {
@@ -90,8 +88,8 @@ const Projects: React.FC<ProjectsProps> = ({
     loading = false;
   }
 
-  // Which list to show: prefer API projects if present, otherwise mock
-  const displayProjects = apiProjects.length > 0 ? apiProjects : [];
+  // Only show API projects, no mock data
+  const displayProjects = apiProjects;
 
   const filteredProjects = displayProjects.filter((project) => {
     const matchesSearch =
@@ -251,7 +249,7 @@ const Projects: React.FC<ProjectsProps> = ({
           {filteredProjects.map((project) => (
             <Card
               key={project.id}
-              className="bg-card/50 border-border/50 hover:bg-card/70 hover:border-primary/30 transition-all duration-300 cursor-pointer group hover:shadow-lg hover:shadow-primary/10"
+              className="bg-card/50 border-border/50 hover:bg-card/70 hover:border-primary/30 transition-all duration-300 group hover:shadow-lg hover:shadow-primary/10"
             >
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">
@@ -344,7 +342,7 @@ const Projects: React.FC<ProjectsProps> = ({
 
                   <div className="mt-4">
                     <Button
-                      className="w-full bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary border border-primary/30 group-hover:bg-primary group-hover:text-primary-foreground transition-all"
+                      className="w-full bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary border border-primary/30 transition-all"
                       onClick={(e) => {
                         e.stopPropagation();
                         onSelectProject(project.id);

@@ -108,15 +108,11 @@ export interface ProjectResponseDto {
   company_id: string;
   created_at: string;
   updated_at: string;
-
   status: string;
   progress: number;
   team_size: number;
   due_date: string;
-
-  // replaced numeric count with an array of version objects
   versions: VersionDto[];
-
   tasks: number;
   completed_tasks: number;
 }
@@ -138,7 +134,7 @@ export interface UpdateProjectDto {
 export interface VersionResponseDto {
   id: string;
   version: string;
-  status: "planning" | "in_progress" | "completed" | "cancelled";
+  status: "planning" | "active" | "review" | "completed";
   progress: number;
   project_id: string;
   created_at: string;
@@ -147,18 +143,25 @@ export interface VersionResponseDto {
 
 export interface CreateVersionDto {
   version: string;
-  status: "planning" | "in_progress" | "completed" | "cancelled";
+  status: "planning" | "active" | "review" | "completed";
   progress?: number;
   tasks?: CreateTaskDto[]; // allow nested tasks
 }
 
 export interface UpdateVersionDto {
-  status?: "pending" | "in_progress" | "review" | "completed";
+  status: "planning" | "active" | "review" | "completed";
   progress?: number;
 }
 
 // Task DTOs
+// Categorized Tasks DTO (for grouped by category response)
+export interface CategorizedTasksResponseDto {
+  category: string;
+  tasks: TaskResponseDto[];
+}
 export interface TaskResponseDto {
+  project_name?: string;
+  project_id?: string;
   id: string;
   title: string;
   category: string;
@@ -170,6 +173,7 @@ export interface TaskResponseDto {
   due_date?: string | null;
   description?: string | null;
   project_version_id?: string;
+  project_version?: VersionResponseDto | null;
   created_at: string;
   updated_at: string;
   subtasks?: SubtaskResponseDto[];
@@ -177,30 +181,22 @@ export interface TaskResponseDto {
 
 export interface CreateTaskDto {
   title: string;
-  priority: "low" | "medium" | "high";
-  status: "pending" | "in_progress" | "review" | "completed";
-  progress?: number;
-  estimated_time?: string;
-  remaining_time?: string;
+  estimated_time: string;
+  category: string;
   due_date?: string;
   description?: string;
-
-  // allow client to create subtasks along with a task (optional)
   subtasks?: CreateSubtaskDto[];
-
-  // legacy/backwards-compatibility: allow task-level assignments (we migrate these to a placeholder subtask)
-  assignments?: CreateAssignmentDto[];
 }
 
 export interface UpdateTaskDto {
+  id?: string;
   title?: string;
-  priority?: "low" | "medium" | "high";
-  status?: "planning" | "in_progress" | "completed" | "cancelled";
-  progress?: number;
+  status?: "pending" | "in_progress" | "review" | "completed";
   estimated_time?: string;
-  remaining_time?: string;
+  category?: string;
   due_date?: string;
   description?: string;
+  subtasks?: UpdateSubtaskDto[];
 }
 
 // Subtask DTOs
@@ -219,8 +215,6 @@ export interface CreateSubtaskDto {
   title: string;
   time_estimate?: string;
   completed?: boolean;
-
-  // allow assigning employees when creating a subtask
   assignments?: CreateAssignmentDto[];
 }
 
@@ -228,6 +222,7 @@ export interface UpdateSubtaskDto {
   title?: string;
   completed?: boolean;
   time_estimate?: string;
+  assignments?: CreateAssignmentDto[];
 }
 
 // Assignment DTOs
@@ -294,7 +289,7 @@ export interface RecentProjectDto {
 export interface VersionStatDto {
   id: string;
   version: string;
-  status: string;
+  status: "planning" | "active" | "review" | "completed";
   progress: number;
   tasks: number;
   completed: number;

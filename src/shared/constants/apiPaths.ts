@@ -29,11 +29,13 @@ export const API_PATHS = {
   // Tasks
   VERSION_TASKS: (versionId: string) => `/api/versions/${versionId}/tasks`,
   TASK: (id: string) => `/api/tasks/${id}`,
+  BASE_TASK: "/api/tasks",
   MY_TASKS: "/api/tasks/me",
+  CATEGORIZED_TASKS: "/api/tasks/by-category",
 
   // Subtasks
   TASK_SUBTASKS: (taskId: string) => `/api/tasks/${taskId}/subtasks`,
-  SUBTASK: (id: string) => `/api/subtasks/${id}`,
+  SUBTASK: (id: string) => `/api/tasks/subtasks/${id}`,
 
   // Assignments
   TASK_ASSIGNEES: (subtaskId: string) => `/api/subtasks/${subtaskId}/assignees`,

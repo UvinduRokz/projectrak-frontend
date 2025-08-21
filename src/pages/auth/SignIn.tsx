@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -32,6 +33,7 @@ const SignIn: React.FC<SignInProps> = ({ onSwitchToSignUp, onSuccess }) => {
   const [activeTab, setActiveTab] = useState<"admin" | "employee">("admin");
   const [serverError, setServerError] = useState<string | null>(null);
   const { login } = useAuth();
+  const navigate = useNavigate();
 
   const validationSchema = Yup.object<FormValues>({
     username: Yup.string().when([], {
@@ -158,12 +160,12 @@ const SignIn: React.FC<SignInProps> = ({ onSwitchToSignUp, onSuccess }) => {
                             onBlur={handleBlur}
                             className="pl-10 bg-muted border-border"
                           />
-                          {touched.username && errors.username && (
-                            <div className="text-red-500 text-sm mt-1">
-                              {errors.username}
-                            </div>
-                          )}
                         </div>
+                        {touched.username && errors.username && (
+                          <div className="text-red-500 text-sm mt-1">
+                            {errors.username}
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-2">
@@ -182,18 +184,19 @@ const SignIn: React.FC<SignInProps> = ({ onSwitchToSignUp, onSuccess }) => {
                             onBlur={handleBlur}
                             className="pl-10 bg-muted border-border"
                           />
-                          {touched.password && errors.password && (
-                            <div className="text-red-500 text-sm mt-1">
-                              {errors.password}
-                            </div>
-                          )}
                         </div>
+                        {touched.password && errors.password && (
+                          <div className="text-red-500 text-sm mt-1">
+                            {errors.password}
+                          </div>
+                        )}
                       </div>
 
                       <div className="text-right">
                         <Button
                           variant="link"
                           className="text-primary p-0 h-auto"
+                          onClick={() => navigate("/under-construction")}
                         >
                           Forgot your password?
                         </Button>
@@ -218,12 +221,12 @@ const SignIn: React.FC<SignInProps> = ({ onSwitchToSignUp, onSuccess }) => {
                             onBlur={handleBlur}
                             className="pl-10 bg-muted border-border"
                           />
-                          {touched.email && errors.email && (
-                            <div className="text-red-500 text-sm mt-1">
-                              {errors.email}
-                            </div>
-                          )}
                         </div>
+                        {touched.email && errors.email && (
+                          <div className="text-red-500 text-sm mt-1">
+                            {errors.email}
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-2">
@@ -242,12 +245,12 @@ const SignIn: React.FC<SignInProps> = ({ onSwitchToSignUp, onSuccess }) => {
                             onBlur={handleBlur}
                             className="pl-10 bg-muted border-border"
                           />
-                          {touched.passkey && errors.passkey && (
-                            <div className="text-red-500 text-sm mt-1">
-                              {errors.passkey}
-                            </div>
-                          )}
                         </div>
+                        {touched.passkey && errors.passkey && (
+                          <div className="text-red-500 text-sm mt-1">
+                            {errors.passkey}
+                          </div>
+                        )}
                       </div>
                     </TabsContent>
 

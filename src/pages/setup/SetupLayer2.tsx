@@ -1,5 +1,14 @@
-// SetupLayer2.tsx
 import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
 import {
   Card,
   CardContent,
@@ -20,7 +29,6 @@ import {
 } from "@/components/ui/select";
 import {
   Plus,
-  Wand2,
   Clock,
   Users,
   Target,
@@ -35,24 +43,32 @@ import {
 import MultiSelect from "@/components/ui/multi-select";
 import { employeeApi } from "@/apis/employeeApi";
 import { useAuth } from "@/hooks/useAuth";
-import { API_PATHS } from "@/shared/constants/apiPaths";
-import axios from "axios";
 import { taskApi } from "@/apis/taskApi";
 import { versionApi } from "@/apis/versionApi";
-import type { VersionResponseDto, TaskResponseDto } from "@/shared/types/dto";
+import { subtaskApi } from "@/apis/subtasksApi";
+import type {
+  VersionResponseDto,
+  TaskResponseDto,
+  CreateTaskDto,
+  UpdateTaskDto,
+  ApiError,
+  UpdateSubtaskDto,
+} from "@/shared/types/dto";
 
 type SimpleUser = { id: string; name: string; email?: string; role?: string };
 type Subtask = {
   id: string;
   title: string;
-  timeEstimate: string; // numeric string hours (e.g. "4")
+  timeEstimate: string;
   assignees?: string[];
 };
 type TaskItem = {
   id: string;
   title: string;
-  estimatedTime: string; // numeric string hours
+  estimatedTime: string;
   subtasks: Subtask[];
+  due_date?: string | null;
+  description?: string | null;
 };
 type Category = {
   id: string;
@@ -63,10 +79,10 @@ type Category = {
 };
 
 interface SetupLayer2Props {
-  projectId?: string; // used to fetch versions and create new version
-  versionId?: string; // optional initial version to edit
+  projectId?: string;
+  versionId?: string;
   onBack: () => void;
-  onComplete: () => void;
+  onComplete: (data?: { projectId?: string; versionId?: string }) => void;
 }
 
 const SetupLayer2: React.FC<SetupLayer2Props> = ({
@@ -77,9 +93,8 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
 }) => {
   const { user } = useAuth();
 
-  // list of versions for the project
+  // versions
   const [versions, setVersions] = useState<VersionResponseDto[]>([]);
-  // current selected version id (used for GET/POST)
   const [currentVersionId, setCurrentVersionId] = useState<string | undefined>(
     versionId
   );
@@ -92,6 +107,17 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(
     null
   );
+
+  // AlertDialog state for info and confirm dialogs
+  const [alertDialog, setAlertDialog] = useState<{
+    open: boolean;
+    message: string;
+  }>({ open: false, message: "" });
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    message: string;
+    onConfirm: (() => void) | null;
+  }>({ open: false, message: "", onConfirm: null });
   const editingCategoryNameRef = useRef<string>("");
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [expandedCategories, setExpandedCategories] = useState<
@@ -102,9 +128,13 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
   );
   const [showNewTaskInputForCategory, setShowNewTaskInputForCategory] =
     useState<Record<string, boolean>>({});
-  const [newTaskTitleForCategory, setNewTaskTitleForCategory] = useState<
-    Record<string, string>
+  const [isVersionHover, setIsVersionHover] = useState(false);
+
+  // new-task form: only title, due_date, description (no subtasks at creation)
+  const [newTaskForm, setNewTaskForm] = useState<
+    Record<string, { title: string; due_date: string; description: string }>
   >({});
+
   const [newSubtaskTitles, setNewSubtaskTitles] = useState<
     Record<string, string>
   >({});
@@ -112,7 +142,20 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     Record<string, string>
   >({});
 
-  // default categories (keeps order)
+  // per-task editing state
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTaskDrafts, setEditingTaskDrafts] = useState<
+    Record<
+      string,
+      {
+        title: string;
+        description?: string;
+        due_date?: string;
+      }
+    >
+  >({});
+
+  // default categories
   const [taskCategories, setTaskCategories] = useState<Category[]>(() => [
     {
       id: "development",
@@ -144,7 +187,11 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     },
   ]);
 
-  // derived
+  const hasUnsavedTasks = taskCategories.some((cat) =>
+    cat.tasks.some((t) => t.id.startsWith("task_"))
+  );
+
+  // derived metrics
   const totalTasks = taskCategories.reduce((sum, c) => sum + c.tasks.length, 0);
   const assignedTasks = taskCategories.reduce(
     (sum, c) =>
@@ -182,7 +229,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
   };
   const computeEstimatedFromSubtasks = (task: TaskItem) => {
     if (!task.subtasks || task.subtasks.length === 0) {
-      return parseHours(task.estimatedTime);
+      return 0;
     }
     return task.subtasks.reduce(
       (s, sub) => s + parseHours(sub.timeEstimate),
@@ -190,7 +237,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     );
   };
 
-  // load employees (for MultiSelect)
+  // load employees
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -198,11 +245,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
         const emps = await employeeApi.getAll();
         if (!mounted) return;
         setEmployees(
-          emps.map((e) => ({
-            id: e.id,
-            name: e.name ?? "",
-            email: e.email ?? "",
-          }))
+          emps.map((e) => ({ id: e.id, name: e.name ?? "", email: e.email }))
         );
       } catch (err) {
         console.error("Failed to load employees:", err);
@@ -213,7 +256,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     };
   }, []);
 
-  // fetch versions when projectId provided
+  // load versions
   useEffect(() => {
     if (!projectId) return;
     let mounted = true;
@@ -223,12 +266,9 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
         const vs = await versionApi.getByProject(projectId);
         if (!mounted) return;
         setVersions(vs ?? []);
-
-        // choose initial version
         if (versionId) {
           setCurrentVersionId(versionId);
         } else if ((vs?.length ?? 0) > 0) {
-          // pick latest (first) or keep undefined if none
           setCurrentVersionId(vs[0].id);
         } else {
           setCurrentVersionId(undefined);
@@ -245,10 +285,9 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  // whenever currentVersionId changes -> load tasks for that version
+  // load tasks for version
   useEffect(() => {
     if (!currentVersionId) {
-      // clear UI if no version selected
       setTaskCategories((prev) => prev.map((c) => ({ ...c, tasks: [] })));
       return;
     }
@@ -262,21 +301,22 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
         );
         if (!mounted) return;
 
-        // Map tasks into categories preserving defaults first
+        // build map keyed by category *name* (not id)
         const categoriesMap: Record<string, Category> = taskCategories.reduce(
           (acc, c) => {
-            acc[c.id] = { ...c, tasks: [] };
+            acc[c.name] = { ...c, tasks: [] };
             return acc;
           },
           {} as Record<string, Category>
         );
 
         for (const t of tasks) {
-          const catId = (t.category as string) || "uncategorized";
-          if (!categoriesMap[catId]) {
-            categoriesMap[catId] = {
-              id: catId,
-              name: catId.charAt(0).toUpperCase() + catId.slice(1) || catId,
+          const catName = (t.category as string) || "Uncategorized";
+
+          if (!categoriesMap[catName]) {
+            categoriesMap[catName] = {
+              id: makeId("cat"),
+              name: catName,
               icon: Code,
               color: "bg-primary",
               tasks: [],
@@ -287,6 +327,8 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
             id: t.id,
             title: t.title ?? "Untitled",
             estimatedTime: String(parseHours(t.estimated_time ?? "0")),
+            due_date: t.due_date ?? null,
+            description: t.description ?? null,
             subtasks: (t.subtasks ?? []).map((s) => ({
               id: s.id ?? makeId("sub"),
               title: s.title ?? "Untitled subtask",
@@ -300,14 +342,13 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
               parseHours(mappedTask.estimatedTime)
           );
 
-          categoriesMap[catId].tasks.push(mappedTask);
+          categoriesMap[catName].tasks.push(mappedTask);
         }
 
-        // produce array: defaults in order, then extras
         const finalCategories: Category[] = [];
         for (const def of taskCategories) {
-          finalCategories.push(categoriesMap[def.id] ?? def);
-          delete categoriesMap[def.id];
+          finalCategories.push(categoriesMap[def.name] ?? def);
+          delete categoriesMap[def.name];
         }
         for (const k of Object.keys(categoriesMap)) {
           finalCategories.push(categoriesMap[k]);
@@ -327,7 +368,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVersionId]);
 
-  // ---- Local-only UI handlers (no network calls until Complete Setup) ----
+  // ---- helpers for category editing ----
   const startEditingCategory = (catId: string, currentName: string) => {
     editingCategoryNameRef.current = currentName;
     setEditingCategoryId(catId);
@@ -343,14 +384,89 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
       editingCategoryNameRef.current = "";
       return;
     }
+
     const name =
       (editingCategoryNameRef.current ?? "").trim() || "New category";
-    setTaskCategories((prev) =>
-      prev.map((c) => (c.id === categoryId ? { ...c, name } : c))
-    );
+
+    setTaskCategories((prev) => {
+      const updated = prev.map((c) =>
+        c.id === categoryId ? { ...c, name } : c
+      );
+
+      (async () => {
+        const category = updated.find((c) => c.id === categoryId);
+        if (!category) return;
+
+        const serverTasks = category.tasks.filter(
+          (t) => !t.id.startsWith("task_")
+        );
+        if (serverTasks.length === 0) return;
+
+        const payloads: UpdateTaskDto[] = serverTasks.map((t) => ({
+          id: t.id,
+          category: category.name,
+        }));
+
+        const CHUNK_SIZE = 50;
+        setIsLoading(true);
+        try {
+          for (let i = 0; i < payloads.length; i += CHUNK_SIZE) {
+            const chunkPayload = payloads.slice(i, i + CHUNK_SIZE);
+
+            let res: TaskResponseDto[] = [];
+            try {
+              res = await taskApi.updateMany(chunkPayload);
+            } catch (err) {
+              console.error(
+                "Failed to updateMany chunk for category rename:",
+                err
+              );
+              continue;
+            }
+
+            if (Array.isArray(res) && res.length > 0) {
+              setTaskCategories((current) =>
+                current.map((c) => {
+                  if (c.id !== categoryId) return c;
+                  return {
+                    ...c,
+                    tasks: c.tasks.map((localTask) => {
+                      const updatedFromServer = res.find(
+                        (r) => r.id === localTask.id
+                      );
+                      if (!updatedFromServer) return localTask;
+                      return {
+                        ...localTask,
+                        estimatedTime: String(
+                          parseHours(
+                            updatedFromServer.estimated_time ??
+                              localTask.estimatedTime
+                          )
+                        ),
+                        due_date:
+                          updatedFromServer.due_date ?? localTask.due_date,
+                        description:
+                          updatedFromServer.description ??
+                          localTask.description,
+                      };
+                    }),
+                  };
+                })
+              );
+            }
+          }
+        } finally {
+          setIsLoading(false);
+        }
+      })();
+
+      return updated;
+    });
+
     setEditingCategoryId(null);
     editingCategoryNameRef.current = "";
   };
+
   useEffect(() => {
     if (!editingCategoryId) return;
     const onDoc = (e: MouseEvent) => {
@@ -364,6 +480,8 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingCategoryId]);
 
   const createNewCategory = () => {
@@ -379,24 +497,53 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     setExpandedCategories((s) => ({ ...s, [newCat.id]: true }));
   };
 
+  // Initialize new task form (title, due_date, description) — no subtasks
+  const initNewTaskForm = (categoryId: string) => {
+    setNewTaskForm((prev) => ({
+      ...prev,
+      [categoryId]: { title: "", due_date: "", description: "" },
+    }));
+  };
+
+  // Create local task in category (requires title + due_date). estimatedTime computed (0 at creation)
   const createTaskInCategory = async (categoryId: string) => {
-    const title = (newTaskTitleForCategory[categoryId] || "").trim();
-    if (!title) return;
+    const form = newTaskForm[categoryId];
+    if (!form) return;
+
+    if (!form.title.trim()) {
+      setAlertDialog({ open: true, message: "Title is required" });
+      return;
+    }
+    if (!form.due_date) {
+      setAlertDialog({ open: true, message: "Due date is required" });
+      return;
+    }
+
     setIsLoading(true);
     try {
+      // no subtasks at creation => estimatedTime 0
       const newTask: TaskItem = {
         id: makeId("task"),
-        title,
-        estimatedTime: "1",
+        title: form.title.trim(),
+        estimatedTime: String(0),
         subtasks: [],
+        due_date: form.due_date || null,
+        description: form.description?.trim() || null,
       };
+
       setTaskCategories((prev) =>
         prev.map((c) =>
           c.id === categoryId ? { ...c, tasks: [newTask, ...c.tasks] } : c
         )
       );
-      setNewTaskTitleForCategory((s) => ({ ...s, [categoryId]: "" }));
+
+      // clear form
       setShowNewTaskInputForCategory((s) => ({ ...s, [categoryId]: false }));
+      setNewTaskForm((p) => {
+        const copy = { ...p };
+        delete copy[categoryId];
+        return copy;
+      });
     } catch (err) {
       console.error("Create task (local) failed:", err);
     } finally {
@@ -404,6 +551,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     }
   };
 
+  // Add subtask inline (local-only unless subtask already server-side)
   const addSubtaskInline = async (taskId: string) => {
     const title = (newSubtaskTitles[taskId] || "").trim();
     if (!title) return;
@@ -434,7 +582,8 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     }
   };
 
-  const updateSubtaskTime = (
+  // Update subtask time locally and persist if server-side
+  const updateSubtaskTime = async (
     taskId: string,
     subtaskId: string,
     newTime: string
@@ -455,6 +604,88 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
       }))
     );
     setTaskEstimatedFromSubtasks(taskId);
+
+    if (!subtaskId.startsWith("sub_")) {
+      try {
+        const payload: UpdateSubtaskDto = {
+          time_estimate: `${parseHours(newTime)}h`,
+        };
+        await subtaskApi.update(subtaskId, payload);
+      } catch (err) {
+        console.error("Failed to update subtask on server:", err);
+      }
+    }
+  };
+
+  // Subtask editing state
+  const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
+  const [editingSubtaskDrafts, setEditingSubtaskDrafts] = useState<
+    Record<string, { title: string; timeEstimate: string }>
+  >({});
+
+  const startEditingSubtask = (subtask: Subtask) => {
+    setEditingSubtaskId(subtask.id);
+    setEditingSubtaskDrafts((prev) => ({
+      ...prev,
+      [subtask.id]: {
+        title: subtask.title,
+        timeEstimate: subtask.timeEstimate,
+      },
+    }));
+  };
+
+  const cancelEditingSubtask = (subtaskId: string) => {
+    setEditingSubtaskId(null);
+    setEditingSubtaskDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[subtaskId];
+      return copy;
+    });
+  };
+
+  const saveEditingSubtask = async (taskId: string, subtaskId: string) => {
+    const draft = editingSubtaskDrafts[subtaskId];
+    if (!draft) return;
+    // Update local state
+    setTaskCategories((prev) =>
+      prev.map((c) => ({
+        ...c,
+        tasks: c.tasks.map((t) =>
+          t.id !== taskId
+            ? t
+            : {
+                ...t,
+                subtasks: t.subtasks.map((s) =>
+                  s.id !== subtaskId
+                    ? s
+                    : {
+                        ...s,
+                        title: draft.title,
+                        timeEstimate: draft.timeEstimate,
+                      }
+                ),
+              }
+        ),
+      }))
+    );
+    setTaskEstimatedFromSubtasks(taskId);
+    setEditingSubtaskId(null);
+    setEditingSubtaskDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[subtaskId];
+      return copy;
+    });
+    // Persist to server if backend subtask
+    if (!subtaskId.startsWith("sub_")) {
+      try {
+        await subtaskApi.update(subtaskId, {
+          title: draft.title,
+          time_estimate: draft.timeEstimate,
+        });
+      } catch (err) {
+        console.error("Failed to update subtask:", err);
+      }
+    }
   };
 
   const setTaskEstimatedFromSubtasks = (taskId: string) => {
@@ -475,7 +706,113 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
   const toggleTaskExpanded = (taskId: string) =>
     setExpandedTasks((s) => ({ ...s, [taskId]: !s[taskId] }));
 
-  // local-only set assignees
+  // per-task editing handlers
+  const startEditingTask = (task: TaskItem) => {
+    setEditingTaskId(task.id);
+    setEditingTaskDrafts((p) => ({
+      ...p,
+      [task.id]: {
+        title: task.title,
+        description: task.description ?? "",
+        due_date: task.due_date ?? "",
+      },
+    }));
+  };
+
+  const cancelEditingTask = (taskId: string) => {
+    setEditingTaskId((prev) => (prev === taskId ? null : prev));
+    setEditingTaskDrafts((p) => {
+      const copy = { ...p };
+      delete copy[taskId];
+      return copy;
+    });
+  };
+
+  // Save edited task: update local + compute estimated from subtasks; if server task -> update server
+  const saveEditingTask = async (categoryId: string, taskId: string) => {
+    const draft = editingTaskDrafts[taskId];
+    if (!draft) return;
+
+    // update local (title, description, due_date)
+    setTaskCategories((prev) =>
+      prev.map((c) =>
+        c.id !== categoryId
+          ? c
+          : {
+              ...c,
+              tasks: c.tasks.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : {
+                      ...t,
+                      title: draft.title,
+                      description: draft.description ?? null,
+                      due_date: draft.due_date ?? null,
+                    }
+              ),
+            }
+      )
+    );
+
+    // compute estimate from current subtasks
+    const currentTask =
+      taskCategories
+        .find((c) => c.id === categoryId)
+        ?.tasks.find((t) => t.id === taskId) ?? null;
+
+    const updatedTask = currentTask
+      ? {
+          ...currentTask,
+          title: draft.title,
+          description: draft.description ?? null,
+          due_date: draft.due_date ?? null,
+        }
+      : null;
+
+    const computedEstimate = updatedTask
+      ? computeEstimatedFromSubtasks(updatedTask)
+      : 0;
+
+    // update UI with computed estimate
+    setTaskCategories((prev) =>
+      prev.map((c) =>
+        c.id !== categoryId
+          ? c
+          : {
+              ...c,
+              tasks: c.tasks.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : { ...t, estimatedTime: String(computedEstimate) }
+              ),
+            }
+      )
+    );
+
+    // clear editing state
+    cancelEditingTask(taskId);
+
+    // persist to server if this was a server-backed task id
+    if (!taskId.startsWith("task_")) {
+      try {
+        // Find the category name for this task
+        const categoryObj = taskCategories.find((c) => c.id === categoryId);
+        const updatePayload: UpdateTaskDto = {
+          id: taskId,
+          title: draft.title,
+          estimated_time: `${computedEstimate}h`,
+          due_date: draft.due_date || undefined,
+          description: draft.description || undefined,
+          category: categoryObj ? categoryObj.name : undefined,
+        };
+        await taskApi.update(taskId, updatePayload);
+      } catch (err) {
+        console.error("Failed to persist task update:", err);
+      }
+    }
+  };
+
+  // assign/unassign users for a subtask (local-first); persist if server-side
   const setAssigneesForSubtask = async (
     taskId: string,
     subtaskId: string,
@@ -496,40 +833,153 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
         ),
       }))
     );
+
+    if (!subtaskId.startsWith("sub_")) {
+      try {
+        const payload: UpdateSubtaskDto = {
+          assignments: (newIds || []).map((id) => ({ employee_id: id })),
+        };
+        await subtaskApi.update(subtaskId, payload);
+      } catch (err) {
+        console.error("Failed to update subtask assignments:", err);
+      }
+    }
   };
 
   const removeCategory = async (categoryId: string) => {
-    if (!confirm("Remove category and all tasks/subtasks?")) return;
-    setTaskCategories((prev) => prev.filter((c) => c.id !== categoryId));
-  };
-  const removeTask = async (categoryId: string, taskId: string) => {
-    if (!confirm("Remove this task and its subtasks?")) return;
-    setTaskCategories((prev) =>
-      prev.map((c) =>
-        c.id === categoryId
-          ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) }
-          : c
-      )
-    );
-    setExpandedTasks((s) => {
-      const copy = { ...s };
-      delete copy[taskId];
-      return copy;
+    setConfirmDialog({
+      open: true,
+      message: "Remove category and all tasks/subtasks?",
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+        setIsLoading(true);
+        try {
+          const category = taskCategories.find((c) => c.id === categoryId);
+          if (!category) {
+            setIsLoading(false);
+            return;
+          }
+          const CHUNK_SIZE = 5;
+          for (let i = 0; i < category.tasks.length; i += CHUNK_SIZE) {
+            const slice = category.tasks.slice(i, i + CHUNK_SIZE);
+            await Promise.all(
+              slice.map(async (task) => {
+                if (Array.isArray(task.subtasks) && task.subtasks.length > 0) {
+                  const serverSubs = task.subtasks.filter(
+                    (s) => !s.id.startsWith("sub_")
+                  );
+                  await Promise.all(
+                    serverSubs.map(async (s) => {
+                      try {
+                        await subtaskApi.delete(s.id);
+                      } catch (err) {
+                        console.error(`Failed to delete subtask ${s.id}`, err);
+                      }
+                    })
+                  );
+                }
+                if (!task.id.startsWith("task_")) {
+                  try {
+                    await taskApi.delete(task.id);
+                  } catch (err) {
+                    console.error(`Failed to delete task ${task.id}`, err);
+                  }
+                }
+              })
+            );
+          }
+          setTaskCategories((prev) => prev.filter((c) => c.id !== categoryId));
+        } catch (err) {
+          console.error("Failed removing category", err);
+          setAlertDialog({
+            open: true,
+            message:
+              "Failed to fully remove category. See console for details.",
+          });
+        } finally {
+          setIsLoading(false);
+        }
+      },
     });
   };
+
+  const removeTask = async (categoryId: string, taskId: string) => {
+    if (!confirm("Remove this task and its subtasks?")) return;
+
+    setIsLoading(true);
+    try {
+      const task = taskCategories
+        .find((c) => c.id === categoryId)
+        ?.tasks.find((t) => t.id === taskId);
+
+      if (task && Array.isArray(task.subtasks)) {
+        for (const sub of task.subtasks) {
+          if (!sub.id.startsWith("sub_")) {
+            try {
+              await subtaskApi.delete(sub.id);
+            } catch (e) {
+              console.error(`Failed to delete subtask ${sub.id}`, e);
+            }
+          }
+        }
+      }
+
+      if (!taskId.startsWith("task_")) {
+        try {
+          await taskApi.delete(taskId);
+        } catch (e) {
+          console.error(`Failed to delete task ${taskId}`, e);
+        }
+      }
+
+      setTaskCategories((prev) =>
+        prev.map((c) =>
+          c.id === categoryId
+            ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) }
+            : c
+        )
+      );
+
+      setExpandedTasks((s) => {
+        const copy = { ...s };
+        delete copy[taskId];
+        return copy;
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const removeSubtask = async (taskId: string, subtaskId: string) => {
     if (!confirm("Remove this subtask?")) return;
-    setTaskCategories((prev) =>
-      prev.map((c) => ({
-        ...c,
-        tasks: c.tasks.map((t) =>
-          t.id === taskId
-            ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== subtaskId) }
-            : t
-        ),
-      }))
-    );
-    setTimeout(() => setTaskEstimatedFromSubtasks(taskId), 0);
+
+    setIsLoading(true);
+    try {
+      if (!subtaskId.startsWith("sub_")) {
+        await subtaskApi.delete(subtaskId);
+      }
+
+      setTaskCategories((prev) =>
+        prev.map((c) => ({
+          ...c,
+          tasks: c.tasks.map((t) =>
+            t.id === taskId
+              ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== subtaskId) }
+              : t
+          ),
+        }))
+      );
+
+      setTimeout(() => setTaskEstimatedFromSubtasks(taskId), 0);
+    } catch (err) {
+      console.error("Failed to delete subtask on server:", err);
+      setAlertDialog({
+        open: true,
+        message: "Failed to delete subtask. See console for details.",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const getEmployeeName = (id?: string) =>
@@ -539,7 +989,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     if (!employeeForm.name || !employeeForm.email) return;
     const companyId = user?.company_id;
     if (!companyId) {
-      alert("Missing company_id — re-login");
+      setAlertDialog({ open: true, message: "Missing company_id — re-login" });
       return;
     }
     try {
@@ -559,25 +1009,26 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
       setEmployeeForm({ name: "", email: "" });
     } catch (err) {
       console.error(err);
-      alert("Failed to create employee");
+      setAlertDialog({ open: true, message: "Failed to create employee" });
     }
   };
 
-  // Build tasks payload + flat map for later local id -> created id mapping
+  // Build create payload only for locally-created tasks (id starts with task_)
   const prepareTasksForVersion = () => {
-    const tasksPayload = [];
+    const tasksPayload: CreateTaskDto[] = [];
     const flatMapIndex: { categoryId: string; taskLocalId: string }[] = [];
 
     for (const category of taskCategories) {
       for (const task of category.tasks) {
+        if (!task.id.startsWith("task_")) continue;
+
         const taskEstimated = `${parseHours(task.estimatedTime)}h`;
-        const taskPayload = {
+        const taskPayload: CreateTaskDto = {
           title: task.title,
-          category: category.id,
-          priority: "medium",
-          status: "pending",
+          category: category.name,
           estimated_time: taskEstimated,
-          description: "",
+          due_date: task.due_date ?? undefined,
+          description: task.description ?? undefined,
           subtasks: task.subtasks.map((s) => ({
             title: s.title,
             time_estimate: `${parseHours(s.timeEstimate)}h`,
@@ -598,35 +1049,31 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
   const sendTasksToVersion = async () => {
     const versionToUse = currentVersionId;
     if (!versionToUse) {
-      alert("No version selected — please create or select a version first.");
+      setAlertDialog({
+        open: true,
+        message:
+          "No version selected — please create or select a version first.",
+      });
       return;
     }
 
     const { tasksPayload, flatMapIndex } = prepareTasksForVersion();
+
     if (tasksPayload.length === 0) {
-      alert("No tasks to send.");
       return;
     }
 
     setIsLoading(true);
     try {
-      const base = import.meta.env.VITE_API_URL || "http://localhost:3000";
-      const token = localStorage.getItem("access_token");
-      const resp = await axios.post(
-        `${base}${API_PATHS.VERSION_TASKS(versionToUse)}`,
-        tasksPayload,
-        {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        }
-      );
+      const createdTasks = await taskApi.createMany(versionToUse, tasksPayload);
 
-      const createdTasks = resp?.data ?? [];
       if (Array.isArray(createdTasks) && createdTasks.length > 0) {
         setTaskCategories((prevCats) => {
           const cats = prevCats.map((c) => ({
             ...c,
             tasks: c.tasks.map((t) => ({ ...t })),
           }));
+
           for (let i = 0; i < createdTasks.length; i++) {
             const created = createdTasks[i];
             const mapping = flatMapIndex[i];
@@ -637,13 +1084,35 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
               (t) => t.id === mapping.taskLocalId
             );
             if (taskIdx === -1) continue;
+
             const numericEstimate = String(parseHours(created.estimated_time));
             cat.tasks[taskIdx] = {
               ...cat.tasks[taskIdx],
               id: created.id ?? cat.tasks[taskIdx].id,
               estimatedTime: numericEstimate,
+              due_date: created.due_date ?? cat.tasks[taskIdx].due_date,
+              description:
+                created.description ?? cat.tasks[taskIdx].description,
             };
+
+            if (
+              Array.isArray(created.subtasks) &&
+              created.subtasks.length > 0
+            ) {
+              const localSubs = cat.tasks[taskIdx].subtasks ?? [];
+              for (let si = 0; si < created.subtasks.length; si++) {
+                const createdSub = created.subtasks[si];
+                if (!localSubs[si]) continue;
+                localSubs[si] = {
+                  ...localSubs[si],
+                  id: createdSub.id ?? localSubs[si].id,
+                  timeEstimate: String(parseHours(createdSub.time_estimate)),
+                };
+              }
+              cat.tasks[taskIdx].subtasks = localSubs;
+            }
           }
+
           return cats;
         });
       }
@@ -652,22 +1121,27 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     } catch (err) {
       console.error("Failed to create tasks for version:", err);
       const msg =
-        err?.response?.data?.message || err?.message || "Request failed";
-      alert(`Failed to create tasks: ${msg}`);
+        err?.response?.data?.message ||
+        (err as ApiError)?.message ||
+        "Request failed";
+      setAlertDialog({ open: true, message: `Failed to create tasks: ${msg}` });
     } finally {
       setIsLoading(false);
     }
   };
 
-  // create a new version and refresh versions list (select new one)
+  // new version creation
   const [newVersionLabel, setNewVersionLabel] = useState("");
   const createNewVersion = async () => {
     if (!projectId) {
-      alert("Project ID required to create version.");
+      setAlertDialog({
+        open: true,
+        message: "Project ID required to create version.",
+      });
       return;
     }
     if (!newVersionLabel.trim()) {
-      alert("Enter a version label.");
+      setAlertDialog({ open: true, message: "Enter a version label." });
       return;
     }
     setIsLoading(true);
@@ -678,15 +1152,16 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
         progress: 0,
         tasks: [],
       });
-      // refresh versions list
       const vs = await versionApi.getByProject(projectId);
       setVersions(vs ?? []);
-      // select created version
       setCurrentVersionId(created.id);
       setNewVersionLabel("");
     } catch (err) {
       console.error("Failed to create version:", err);
-      alert("Failed to create version (see console)");
+      setAlertDialog({
+        open: true,
+        message: "Failed to create version (see console)",
+      });
     } finally {
       setIsLoading(false);
     }
@@ -706,6 +1181,59 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
 
   return (
     <div className="min-h-screen p-6 fade-in">
+      {/* AlertDialog for info */}
+      <AlertDialog
+        open={alertDialog.open}
+        onOpenChange={(open) => setAlertDialog({ ...alertDialog, open })}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Notice</AlertDialogTitle>
+            <AlertDialogDescription>
+              {alertDialog.message}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction
+              onClick={() => setAlertDialog({ ...alertDialog, open: false })}
+            >
+              OK
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialog for confirm */}
+      <AlertDialog
+        open={confirmDialog.open}
+        onOpenChange={(open) => setConfirmDialog({ ...confirmDialog, open })}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirm</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDialog.message}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() =>
+                setConfirmDialog({ ...confirmDialog, open: false })
+              }
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDialog.onConfirm) confirmDialog.onConfirm();
+              }}
+            >
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex justify-between items-start">
@@ -718,13 +1246,24 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
             </p>
           </div>
 
-          {/* Version selector populated from versionApi.getByProject(projectId) */}
-          <div className="flex space-x-3">
+          {/* Version selector */}
+          <div
+            style={{ position: "relative" }}
+            onMouseEnter={() => setIsVersionHover(true)}
+            onMouseLeave={() => setIsVersionHover(false)}
+          >
             <Select
               value={currentVersionId ?? ""}
-              onValueChange={(v) => setCurrentVersionId(v || undefined)}
+              onValueChange={(v) => {
+                if (!hasUnsavedTasks) setCurrentVersionId(v || undefined);
+              }}
+              disabled={hasUnsavedTasks}
             >
-              <SelectTrigger className="w-40 bg-muted border-border">
+              <SelectTrigger
+                className={`w-40 bg-muted border-border ${
+                  hasUnsavedTasks ? "opacity-60 cursor-not-allowed" : ""
+                }`}
+              >
                 <SelectValue placeholder="Select version" />
               </SelectTrigger>
               <SelectContent>
@@ -741,15 +1280,19 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                 )}
               </SelectContent>
             </Select>
-
-            <Button variant="hero" onClick={() => {}}>
-              <Wand2 className="h-4 w-4 mr-2" /> Auto-generate Tasks
-            </Button>
+            {hasUnsavedTasks && isVersionHover && (
+              <div
+                className="absolute mt-2 text-xs bg-muted px-2 py-1 rounded shadow text-foreground border border-border z-10"
+                style={{ left: 0, top: "100%" }}
+              >
+                New task detected. Complete setup to change version.
+              </div>
+            )}
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* Left: categories (same layout as before) */}
+          {/* Left: categories */}
           <div className="lg:col-span-3 space-y-6">
             {taskCategories.map((category) => {
               const isExpanded = !!expandedCategories[category.id];
@@ -878,37 +1421,133 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                                       </button>
 
                                       <div>
-                                        <div className="text-lg font-medium">
-                                          {task.title}
-                                        </div>
-                                        <div className="flex items-center gap-2 text-sm text-muted-foreground mt-2">
-                                          <Clock className="h-3 w-3" />{" "}
-                                          <span>{task.estimatedTime}h</span>
-                                          <Users className="h-3 w-3 ml-2" />{" "}
-                                          <span>
-                                            {task.subtasks.reduce(
-                                              (acc, s) =>
-                                                acc +
-                                                (s.assignees?.length ?? 0),
-                                              0
-                                            )}{" "}
-                                            assigned
-                                          </span>
-                                        </div>
+                                        {editingTaskId === task.id ? (
+                                          <div className="space-y-2">
+                                            <Input
+                                              value={
+                                                editingTaskDrafts[task.id]
+                                                  ?.title ?? ""
+                                              }
+                                              onChange={(e) =>
+                                                setEditingTaskDrafts((p) => ({
+                                                  ...p,
+                                                  [task.id]: {
+                                                    ...p[task.id],
+                                                    title: e.target.value,
+                                                  },
+                                                }))
+                                              }
+                                              className="text-lg font-medium"
+                                            />
+                                            <div className="flex items-center gap-2 mt-1">
+                                              <div className="text-xs text-muted-foreground">
+                                                Estimated:
+                                                <span className="ml-1 font-medium">
+                                                  {task.estimatedTime}h
+                                                </span>
+                                              </div>
+
+                                              <input
+                                                type="date"
+                                                value={
+                                                  editingTaskDrafts[task.id]
+                                                    ?.due_date ?? ""
+                                                }
+                                                onChange={(e) =>
+                                                  setEditingTaskDrafts((p) => ({
+                                                    ...p,
+                                                    [task.id]: {
+                                                      ...p[task.id],
+                                                      due_date: e.target.value,
+                                                    },
+                                                  }))
+                                                }
+                                                className="text-xs bg-transparent border rounded px-2 py-1"
+                                              />
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <div>
+                                            <div className="text-lg font-medium">
+                                              {task.title}
+                                            </div>
+                                            <div className="flex items-center gap-2 text-sm text-muted-foreground mt-2">
+                                              <Clock className="h-3 w-3" />{" "}
+                                              <span>{task.estimatedTime}h</span>
+                                              {task.due_date ? (
+                                                <>
+                                                  <span>•</span>
+                                                  <span>
+                                                    Due{" "}
+                                                    {new Date(
+                                                      task.due_date
+                                                    ).toLocaleDateString()}
+                                                  </span>
+                                                </>
+                                              ) : null}
+                                            </div>
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
 
                                     <div className="flex items-center gap-2">
-                                      <Button
-                                        size="sm"
-                                        className="text-muted-foreground bg-muted/10 hover:bg-muted/20"
-                                        onClick={() =>
-                                          removeTask(category.id, task.id)
-                                        }
-                                        aria-label="Remove task"
-                                      >
-                                        <X className="h-4 w-4" />
-                                      </Button>
+                                      {editingTaskId === task.id ? (
+                                        <>
+                                          <Button
+                                            size="sm"
+                                            onClick={() =>
+                                              saveEditingTask(
+                                                category.id,
+                                                task.id
+                                              )
+                                            }
+                                          >
+                                            Save
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="dark"
+                                            onClick={() =>
+                                              cancelEditingTask(task.id)
+                                            }
+                                          >
+                                            Cancel
+                                          </Button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Button
+                                            size="sm"
+                                            className="bg-muted/10 hover:bg-muted/20"
+                                            onClick={() =>
+                                              startEditingTask(task)
+                                            }
+                                            aria-label="Edit task"
+                                          >
+                                            <Edit className="h-4 w-4" />
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            className="text-muted-foreground bg-muted/10 hover:bg-muted/20"
+                                            onClick={() =>
+                                              setConfirmDialog({
+                                                open: true,
+                                                message:
+                                                  "Remove this task and its subtasks?",
+                                                onConfirm: () =>
+                                                  removeTask(
+                                                    category.id,
+                                                    task.id
+                                                  ),
+                                              })
+                                            }
+                                            aria-label="Remove task"
+                                          >
+                                            <X className="h-4 w-4" />
+                                          </Button>
+                                        </>
+                                      )}
                                     </div>
                                   </div>
                                 </CardHeader>
@@ -928,7 +1567,31 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                                           <div>
                                             <div className="flex items-center gap-3">
                                               <div className="text-sm font-medium">
-                                                {subtask.title}
+                                                {editingSubtaskId ===
+                                                subtask.id ? (
+                                                  <Input
+                                                    value={
+                                                      editingSubtaskDrafts[
+                                                        subtask.id
+                                                      ]?.title ?? ""
+                                                    }
+                                                    onChange={(e) =>
+                                                      setEditingSubtaskDrafts(
+                                                        (prev) => ({
+                                                          ...prev,
+                                                          [subtask.id]: {
+                                                            ...prev[subtask.id],
+                                                            title:
+                                                              e.target.value,
+                                                          },
+                                                        })
+                                                      )
+                                                    }
+                                                    className="w-32"
+                                                  />
+                                                ) : (
+                                                  <span>{subtask.title}</span>
+                                                )}
                                               </div>
                                               <Input
                                                 value={subtask.timeEstimate}
@@ -996,25 +1659,70 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                                               placeholder="Assign user"
                                             />
 
-                                            <Button
-                                              size="sm"
-                                              className="text-muted-foreground bg-muted/10 hover:bg-muted/20"
-                                              onClick={() =>
-                                                removeSubtask(
-                                                  task.id,
-                                                  subtask.id
-                                                )
-                                              }
-                                              aria-label="Remove subtask"
-                                            >
-                                              <X className="h-4 w-4" />
-                                            </Button>
+                                            {editingSubtaskId === subtask.id ? (
+                                              <>
+                                                <Button
+                                                  size="sm"
+                                                  onClick={() =>
+                                                    saveEditingSubtask(
+                                                      task.id,
+                                                      subtask.id
+                                                    )
+                                                  }
+                                                >
+                                                  Save
+                                                </Button>
+                                                <Button
+                                                  size="sm"
+                                                  variant="dark"
+                                                  onClick={() =>
+                                                    cancelEditingSubtask(
+                                                      subtask.id
+                                                    )
+                                                  }
+                                                >
+                                                  Cancel
+                                                </Button>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Button
+                                                  size="sm"
+                                                  className="bg-muted/10 hover:bg-muted/20"
+                                                  onClick={() =>
+                                                    startEditingSubtask(subtask)
+                                                  }
+                                                  aria-label="Edit subtask"
+                                                >
+                                                  <Edit className="h-4 w-4" />
+                                                </Button>
+                                                <Button
+                                                  size="sm"
+                                                  className="text-muted-foreground bg-muted/10 hover:bg-muted/20"
+                                                  onClick={() =>
+                                                    setConfirmDialog({
+                                                      open: true,
+                                                      message:
+                                                        "Remove this subtask?",
+                                                      onConfirm: () =>
+                                                        removeSubtask(
+                                                          task.id,
+                                                          subtask.id
+                                                        ),
+                                                    })
+                                                  }
+                                                  aria-label="Remove subtask"
+                                                >
+                                                  <X className="h-4 w-4" />
+                                                </Button>
+                                              </>
+                                            )}
                                           </div>
                                         </div>
                                       ))}
 
                                       {/* quick add subtask */}
-                                      <div className="flex items-center justify-between p-2 bg-muted/10 rounded-md">
+                                      <div className="flex items-center justify-between pt-2 border-t border-border/50">
                                         <div className="flex items-center gap-2">
                                           <Input
                                             placeholder="Add subtask..."
@@ -1063,6 +1771,38 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                                           Enter to add
                                         </div>
                                       </div>
+
+                                      {/* Description */}
+                                      <div className="mt-3">
+                                        <label className="text-sm text-muted-foreground">
+                                          Description
+                                        </label>
+                                        {editingTaskId === task.id ? (
+                                          <textarea
+                                            value={
+                                              editingTaskDrafts[task.id]
+                                                ?.description ?? ""
+                                            }
+                                            onChange={(e) =>
+                                              setEditingTaskDrafts((p) => ({
+                                                ...p,
+                                                [task.id]: {
+                                                  ...p[task.id],
+                                                  description: e.target.value,
+                                                },
+                                              }))
+                                            }
+                                            className="w-full mt-1 p-2 bg-muted/10 rounded"
+                                            rows={3}
+                                            placeholder="Optional: describe the task, goals or acceptance criteria"
+                                          />
+                                        ) : (
+                                          <div className="text-sm text-muted-foreground mt-1 line-clamp-3">
+                                            {task.description ??
+                                              "No description"}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
                                   </CardContent>
                                 ) : null}
@@ -1071,57 +1811,129 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                           );
                         })}
 
-                        {/* add task UI */}
+                        {/* add task UI (NO subtasks at creation) */}
                         <div className="flex justify-center mt-2">
                           {showNewTaskInputForCategory[category.id] ? (
-                            <div className="flex items-center gap-2 w-full max-w-md">
-                              <Input
-                                placeholder="New task title"
-                                value={
-                                  newTaskTitleForCategory[category.id] ?? ""
-                                }
-                                onChange={(e) =>
-                                  setNewTaskTitleForCategory((s) => ({
-                                    ...s,
-                                    [category.id]: e.target.value,
-                                  }))
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter")
-                                    createTaskInCategory(category.id);
-                                }}
-                                className="flex-1"
-                              />
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  createTaskInCategory(category.id)
-                                }
-                              >
-                                Save
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="dark"
-                                onClick={() =>
-                                  setShowNewTaskInputForCategory((s) => ({
-                                    ...s,
-                                    [category.id]: false,
-                                  }))
-                                }
-                              >
-                                Cancel
-                              </Button>
+                            <div className="w-full max-w-2xl p-4 bg-muted/10 rounded flex flex-col gap-3">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <label className="text-xs font-medium">
+                                    Title
+                                  </label>
+                                  <Input
+                                    placeholder="Task title"
+                                    value={
+                                      newTaskForm[category.id]?.title ?? ""
+                                    }
+                                    onChange={(e) =>
+                                      setNewTaskForm((prev) => ({
+                                        ...prev,
+                                        [category.id]: {
+                                          ...(prev[category.id] ?? {
+                                            title: "",
+                                            due_date: "",
+                                            description: "",
+                                          }),
+                                          title: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-xs font-medium">
+                                    Due date
+                                  </label>
+                                  <br />
+                                  <input
+                                    type="date"
+                                    value={
+                                      newTaskForm[category.id]?.due_date ?? ""
+                                    }
+                                    onChange={(e) =>
+                                      setNewTaskForm((prev) => ({
+                                        ...prev,
+                                        [category.id]: {
+                                          ...(prev[category.id] ?? {
+                                            title: "",
+                                            due_date: "",
+                                            description: "",
+                                          }),
+                                          due_date: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    className="h-9 px-2 py-1 bg-muted/50 border border-border rounded text-sm"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-xs font-medium">
+                                  Description (optional)
+                                </label>
+                                <textarea
+                                  placeholder="Optional: describe the task, goals or acceptance criteria"
+                                  value={
+                                    newTaskForm[category.id]?.description ?? ""
+                                  }
+                                  onChange={(e) =>
+                                    setNewTaskForm((prev) => ({
+                                      ...prev,
+                                      [category.id]: {
+                                        ...(prev[category.id] ?? {
+                                          title: "",
+                                          due_date: "",
+                                          description: "",
+                                        }),
+                                        description: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full mt-1 p-2 bg-muted/10 rounded text-sm"
+                                  rows={3}
+                                />
+                              </div>
+
+                              <div className="flex gap-2 justify-end">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setShowNewTaskInputForCategory((s) => ({
+                                      ...s,
+                                      [category.id]: false,
+                                    }));
+                                    setNewTaskForm((p) => {
+                                      const copy = { ...p };
+                                      delete copy[category.id];
+                                      return copy;
+                                    });
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  onClick={() =>
+                                    createTaskInCategory(category.id)
+                                  }
+                                >
+                                  Save Task
+                                </Button>
+                              </div>
                             </div>
                           ) : (
                             <Button
                               size="sm"
-                              onClick={() =>
+                              onClick={() => {
                                 setShowNewTaskInputForCategory((s) => ({
                                   ...s,
                                   [category.id]: true,
-                                }))
-                              }
+                                }));
+                                initNewTaskForm(category.id); // init here (handler), not in render
+                              }}
                             >
                               Add Task
                             </Button>
@@ -1133,6 +1945,34 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                 </Card>
               );
             })}
+
+            {/* Create new version control */}
+            <Card className="card-gradient border-border/50">
+              <CardHeader>
+                <CardTitle className="text-foreground flex items-center space-x-2">
+                  <Plus className="h-5 w-5 text-primary" />{" "}
+                  <span>Create New Version</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex gap-2 items-center">
+                  <Input
+                    placeholder="e.g. v2.1.0"
+                    value={newVersionLabel}
+                    onChange={(e) => setNewVersionLabel(e.target.value)}
+                  />
+                  <Button onClick={createNewVersion} disabled={!projectId}>
+                    Create
+                  </Button>
+                </div>
+                {!projectId && (
+                  <div className="text-xs text-muted-foreground mt-2">
+                    Project ID required to create a new version. Return to the
+                    project page and start version creation from there.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
 
           {/* Right side summary & employees */}
@@ -1204,6 +2044,54 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                 })}
               </CardContent>
             </Card>
+
+            <div className="space-y-3">
+              <Button
+                variant="glow"
+                className="w-full"
+                size="lg"
+                onClick={async () => {
+                  setIsLoading(true);
+                  try {
+                    await sendTasksToVersion();
+                    // Set version status to active
+                    if (currentVersionId) {
+                      await versionApi.update(currentVersionId, {
+                        status: "active",
+                      });
+                    }
+                    await new Promise((r) => setTimeout(r, 400));
+                    onComplete({
+                      projectId: projectId,
+                      versionId: currentVersionId,
+                    });
+                  } finally {
+                    setIsLoading(false);
+                  }
+                }}
+                disabled={isLoading}
+              >
+                {isLoading ? "Completing Setup..." : "Complete Setup"}
+              </Button>
+              <Button
+                variant="dark"
+                className="w-full"
+                onClick={() => {
+                  if (hasUnsavedTasks) {
+                    setConfirmDialog({
+                      open: true,
+                      message:
+                        "You have unsaved new tasks. Are you sure you want to cancel setup? Unsaved tasks will be lost.",
+                      onConfirm: () => onBack(),
+                    });
+                  } else {
+                    onBack();
+                  }
+                }}
+              >
+                Cancel Task Configuration
+              </Button>
+            </div>
 
             <Card className="card-gradient border-border/50">
               <CardHeader>
@@ -1289,58 +2177,6 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
                 </div>
               </CardContent>
             </Card>
-
-            {/* Create new version control */}
-            <Card className="card-gradient border-border/50">
-              <CardHeader>
-                <CardTitle className="text-foreground flex items-center space-x-2">
-                  <Plus className="h-5 w-5 text-primary" />{" "}
-                  <span>Create New Version</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex gap-2 items-center">
-                  <Input
-                    placeholder="e.g. v2.1.0"
-                    value={newVersionLabel}
-                    onChange={(e) => setNewVersionLabel(e.target.value)}
-                  />
-                  <Button onClick={createNewVersion} disabled={!projectId}>
-                    Create
-                  </Button>
-                </div>
-                {!projectId && (
-                  <div className="text-xs text-muted-foreground mt-2">
-                    Project ID required to create a new version. Return to the
-                    project page and start version creation from there.
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <div className="space-y-3">
-              <Button
-                variant="glow"
-                className="w-full"
-                size="lg"
-                onClick={async () => {
-                  setIsLoading(true);
-                  try {
-                    await sendTasksToVersion();
-                    await new Promise((r) => setTimeout(r, 400));
-                    onComplete();
-                  } finally {
-                    setIsLoading(false);
-                  }
-                }}
-                disabled={isLoading}
-              >
-                {isLoading ? "Completing Setup..." : "Complete Setup"}
-              </Button>
-              <Button variant="dark" className="w-full" onClick={onBack}>
-                Back to Project Setup
-              </Button>
-            </div>
           </div>
         </div>
 

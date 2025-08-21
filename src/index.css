@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Scoped sidebar dark theme (applied only to sidebar) */
 .sidebar-dark {
   --sidebar-background: 240 5.9% 10%;
   --sidebar-foreground: 240 4.8% 95.9%;
@@ -14,65 +13,42 @@
   --sidebar-ring: 217.2 91.2% 59.8%;
 }
 
-/* Optional: make .sidebar-dark enforce bg/text when a tailwind utility is missing */
 .sidebar-dark[data-sidebar="sidebar"],
 .sidebar-dark .bg-sidebar {
   background: hsl(var(--sidebar-background));
   color: hsl(var(--sidebar-foreground));
 }
 
-/* ProjecTraK Dark Theme Design System - Black & Orange */
-
 @layer base {
   :root {
-    /* Core Dark Theme - Deep blacks and oranges */
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;
-
     --card: 240 10% 3.9%;
     --card-foreground: 0 0% 98%;
-
     --popover: 240 10% 3.9%;
     --popover-foreground: 0 0% 98%;
-
-    /* Primary Orange - Main brand color */
     --primary: 25 95% 53%;
     --primary-foreground: 0 0% 98%;
+    --primary-foreground-alt: 220 10% 10%;
     --primary-glow: 25 95% 63%;
-
-    /* Secondary - Darker orange tones */
     --secondary: 240 6% 10%;
     --secondary-foreground: 0 0% 98%;
-
-    /* Muted - Subtle gray tones */
     --muted: 240 5% 8%;
     --muted-foreground: 0 0% 63.9%;
-
-    /* Accent - Bright orange for highlights */
     --accent: 25 95% 53%;
     --accent-foreground: 240 10% 3.9%;
-
-    /* Status colors */
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
-
     --success: 142 76% 36%;
     --success-foreground: 0 0% 98%;
-
     --warning: 48 96% 53%;
     --warning-foreground: 240 10% 3.9%;
-
     --info: 213 94% 68%;
     --info-foreground: 240 10% 3.9%;
-
-    /* Interactive elements */
     --border: 240 6% 12%;
     --input: 240 6% 12%;
     --ring: 25 95% 53%;
-
     --radius: 0.75rem;
-
-    /* Custom design tokens */
     --gradient-primary: linear-gradient(
       135deg,
       hsl(25 95% 53%),
@@ -80,58 +56,39 @@
     );
     --gradient-dark: linear-gradient(180deg, hsl(240 10% 3.9%), hsl(240 8% 5%));
     --gradient-card: linear-gradient(145deg, hsl(240 6% 10%), hsl(240 8% 8%));
-
-    /* Shadows with orange glow */
     --shadow-primary: 0 10px 30px -10px hsl(25 95% 53% / 0.3);
     --shadow-glow: 0 0 40px hsl(25 95% 63% / 0.4);
     --shadow-card: 0 4px 20px hsl(240 10% 3.9% / 0.6);
-
-    /* Animations */
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-bounce: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
-
     --sidebar-background: 0 0% 98%;
-
     --sidebar-foreground: 240 5.3% 26.1%;
-
     --sidebar-primary: 240 5.9% 10%;
-
     --sidebar-primary-foreground: 0 0% 98%;
-
     --sidebar-accent: 240 4.8% 95.9%;
-
     --sidebar-accent-foreground: 240 5.9% 10%;
-
     --sidebar-border: 220 13% 91%;
-
     --sidebar-ring: 217.2 91.2% 59.8%;
   }
 
   .dark {
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
-
     --card: 222.2 84% 4.9%;
     --card-foreground: 210 40% 98%;
-
     --popover: 222.2 84% 4.9%;
     --popover-foreground: 210 40% 98%;
-
     --primary: 210 40% 98%;
     --primary-foreground: 222.2 47.4% 11.2%;
-
+    --primary-foreground-alt: 220 10% 10%;
     --secondary: 217.2 32.6% 17.5%;
     --secondary-foreground: 210 40% 98%;
-
     --muted: 217.2 32.6% 17.5%;
     --muted-foreground: 215 20.2% 65.1%;
-
     --accent: 217.2 32.6% 17.5%;
     --accent-foreground: 210 40% 98%;
-
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 212.7 26.8% 83.9%;
@@ -177,6 +134,153 @@
 
   .fade-in {
     animation: fadeIn 0.6s ease-in-out;
+  }
+
+  .select-trigger[aria-expanded="true"] {
+    @apply ring-2 ring-ring ring-offset-2 border-primary;
+  }
+  .select-trigger:has(+ .select-content[data-state="open"]) {
+    @apply ring-2 ring-ring ring-offset-2 border-primary;
+  }
+
+  .brand-link {
+    display: inline-block;
+  }
+
+  .brand-underline {
+    background-image: linear-gradient(
+      90deg,
+      hsl(var(--primary-foreground)) 0%,
+      hsl(var(--primary-foreground)) 50%,
+      hsl(var(--primary-foreground-alt)) 50%,
+      hsl(var(--primary-foreground-alt)) 100%
+    );
+    background-size: 200% 100%;
+    background-position: right;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    transition: background-position 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: background-position;
+    position: relative;
+  }
+
+  .brand-link:hover .brand-underline {
+    background-position: left;
+  }
+
+  .brand-link .brand-underline::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -6px;
+    height: 3.5px;
+    border-radius: 0 999px 999px 0;
+    background: hsl(var(--primary-foreground));
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: transform;
+  }
+
+  .brand-link:hover .brand-underline::after {
+    transform: scaleX(1);
+  }
+
+  .logout-link {
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    background: transparent;
+    padding: 0;
+  }
+
+  /* wrapper containing icon + text; underline ::after is placed here */
+  .logout-content {
+    position: relative; /* needed for ::after */
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  /* underline bar tied to the wrapper (spans icon + text) */
+  .logout-content::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -4px; /* match brand underline position */
+    height: 3.5px; /* same visual thickness */
+    border-radius: 999px 0 0 999px; /* rounded on the left — nice when growing right->left */
+    background: hsl(var(--primary-foreground));
+    transform-origin: right; /* grow right -> left */
+    transform: scaleX(0);
+    transition: transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: transform;
+  }
+
+  .logout-underline {
+    display: inline-block;
+    position: relative;
+    background-image: linear-gradient(
+      90deg,
+      hsl(var(--primary-foreground-alt)) 0%,
+      hsl(var(--primary-foreground-alt)) 50%,
+      hsl(var(--primary-foreground)) 50%,
+      hsl(var(--primary-foreground)) 100%
+    );
+    background-size: 200% 100%;
+    background-position: left; /* shows the left side = black */
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    transition: background-position 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: background-position;
+  }
+
+  /* visible text visuals */
+  .logout-text {
+    font-size: 1.125rem;
+    font-weight: 600;
+    display: inline-block;
+    padding-bottom: 0rem;
+  }
+
+  /* icon starts with alt color, transitions to primary on hover */
+  .logout-icon {
+    color: hsl(var(--primary-foreground-alt));
+    transition: color 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform: translateX(0);
+    display: inline-block;
+    vector-effect: non-scaling-stroke;
+  }
+
+  /* HOVER / FOCUS: reveal everything — underline grows right->left, text gradient slides right->left, icon color changes */
+  .logout-link:hover .logout-underline,
+  .logout-link:focus-visible .logout-underline {
+    background-position: right; /* gradient slides right -> left */
+  }
+
+  .logout-link:hover .logout-content::after,
+  .logout-link:focus-visible .logout-content::after {
+    transform: scaleX(1);
+  }
+
+  .logout-link:hover .logout-icon,
+  .logout-link:focus-visible .logout-icon {
+    color: hsl(var(--primary-foreground));
+  }
+
+  /* keep focus outline for accessibility */
+  .logout-link:focus-visible {
+    outline: 2px solid hsl(var(--sidebar-ring));
+    outline-offset: 4px;
+    border-radius: 6px;
   }
 
   @keyframes fadeIn {

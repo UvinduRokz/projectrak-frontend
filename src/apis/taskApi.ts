@@ -1,4 +1,3 @@
-// src/apis/taskApi.ts
 import axios, { AxiosResponse } from "axios";
 import { API_PATHS } from "../shared/constants/apiPaths";
 import {
@@ -26,12 +25,7 @@ export const taskApi = {
   getMyTasks: async (): Promise<TaskResponseDto[]> => {
     const path = API_PATHS.MY_TASKS ?? "/tasks/me";
     const response: AxiosResponse<TaskResponseDto[]> = await api.get(path);
-    const normalized = response.data.map((t) => ({
-      ...t,
-      version_id: t.project_version_id,
-    }));
-
-    return normalized;
+    return response.data;
   },
 
   getByVersion: async (versionId: string): Promise<TaskResponseDto[]> => {
@@ -48,6 +42,14 @@ export const taskApi = {
     return response.data;
   },
 
+  getTasksByCategory: async (companyId: string): Promise<Record<string, TaskResponseDto[]>> => {
+    const response: AxiosResponse<Record<string, TaskResponseDto[]>> = await api.get(
+      API_PATHS.CATEGORIZED_TASKS,
+      { params: { companyId } }
+    );
+    return response.data;
+  },
+
   create: async (
     versionId: string,
     data: CreateTaskDto
@@ -59,9 +61,30 @@ export const taskApi = {
     return response.data;
   },
 
+  createMany: async (
+    versionId: string,
+    data: CreateTaskDto[]
+  ): Promise<TaskResponseDto[]> => {
+    const response: AxiosResponse<TaskResponseDto[]> = await api.post(
+      API_PATHS.VERSION_TASKS(versionId),
+      data
+    );
+    return response.data;
+  },
+
   update: async (id: string, data: UpdateTaskDto): Promise<TaskResponseDto> => {
     const response: AxiosResponse<TaskResponseDto> = await api.put(
       API_PATHS.TASK(id),
+      data
+    );
+    return response.data;
+  },
+
+  updateMany: async (
+    data: UpdateTaskDto[]
+  ): Promise<TaskResponseDto[]> => {
+    const response: AxiosResponse<TaskResponseDto[]> = await api.put(
+      API_PATHS.BASE_TASK,
       data
     );
     return response.data;

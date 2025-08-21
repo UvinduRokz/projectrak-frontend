@@ -1,5 +1,5 @@
-// SetupLayer1.tsx
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -22,13 +22,13 @@ export type SetupLayer1OnNextData = {
 
 interface SetupLayer1Props {
   onNext: (data?: SetupLayer1OnNextData) => void;
+  onCancel?: () => void;
 }
 
-const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
+const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext, onCancel }) => {
   const { user } = useAuth();
-  const [setupType, setSetupType] = useState<"automatic" | "manual">(
-    "automatic"
-  );
+  const [setupType, setSetupType] = useState<"automatic" | "manual">("manual");
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
     projectName: "",
     description: "",
@@ -81,6 +81,12 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (setupType === "automatic") {
+      navigate("/under-construction");
+      return;
+    }
+
     const companyId = user?.company_id;
     if (!companyId) {
       setError("Could not determine your company — please login again.");
@@ -312,9 +318,28 @@ const SetupLayer1: React.FC<SetupLayer1Props> = ({ onNext }) => {
               {error && <div className="text-sm text-destructive">{error}</div>}
 
               <div className="flex justify-end space-x-4">
-                <Button variant="dark" type="button">
+                <Button
+                  variant="dark"
+                  type="button"
+                  onClick={() => {
+                    if (typeof onCancel === "function") {
+                      onCancel();
+                      return;
+                    }
+                    setFormData({
+                      projectName: "",
+                      description: "",
+                      version: "",
+                      duration: "",
+                      projectType: "",
+                      prmFile: null,
+                    });
+                    setError(null);
+                  }}
+                >
                   Cancel
                 </Button>
+
                 <Button
                   type="submit"
                   variant="glow"

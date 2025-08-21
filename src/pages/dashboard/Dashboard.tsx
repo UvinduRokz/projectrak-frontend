@@ -6,47 +6,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import {
-  Users,
-  CheckCircle,
-  AlertCircle,
-  TrendingUp,
-  Download,
-  FolderOpen,
-} from "lucide-react";
+import { Users, CheckCircle, AlertCircle, FolderOpen } from "lucide-react";
 import { dashboardApi } from "@/apis/dashboardApi";
+import taskApi from "@/apis/taskApi";
 import type {
   DashboardOverviewDto,
-  RecentProjectDto,
   TaskDistributionDto,
   VersionStatDto,
+  TaskResponseDto,
+  SubtaskResponseDto,
+  CategorizedTasksResponseDto,
 } from "@/shared/types/dto";
 import { useProject } from "@/hooks/useProject";
-
-import {
-  SidebarProvider,
-  Sidebar,
-  SidebarContent,
-  SidebarHeader,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarSeparator,
-} from "@/components/ui/sidebar";
+import { useAuth } from "@/hooks/useAuth";
 
 import { ChartContainer, ChartTooltipContent } from "@/components/ui/chart";
 import * as Recharts from "recharts";
+import VersionTree from "@/components/VersionTree";
 
-/**
- * VersionsSidebar
- * - Uses your Sidebar primitives
- * - Leaves styling to existing tokens/classes
- */
 const VersionsSidebar: React.FC<{
   versions: VersionStatDto[];
   selectedVersionId?: string | null;
@@ -54,99 +33,37 @@ const VersionsSidebar: React.FC<{
   loading?: boolean;
 }> = ({ versions, selectedVersionId, onSelect, loading }) => {
   return (
-    <Sidebar side="left" variant="sidebar" collapsible="icon" className="z-20">
-      <SidebarContent>
-        <SidebarHeader>
-          <div className="flex items-center justify-between px-2">
-            <div className="text-sm font-medium text-sidebar-foreground/90">
-              Versions
-            </div>
-            <div className="text-xs text-muted-foreground">Select</div>
-          </div>
-        </SidebarHeader>
+    <div className="w-96 bg-card border-r border-border h-screen overflow-y-auto">
+      {/* Header */}
+      <div className="p-6 border-b border-border">
+        <h2 className="text-lg font-semibold text-foreground mb-1">
+          Project Versions
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Select a version to view details
+        </p>
+      </div>
 
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel asChild>
-            <div className="text-xs font-medium text-sidebar-foreground/60 px-2">
-              Release History
-            </div>
-          </SidebarGroupLabel>
-
-          <SidebarMenu>
-            {loading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <SidebarMenuItem key={i}>
-                  <div className="rounded-md h-8 flex items-center gap-2 px-3">
-                    <div className="h-3 w-3 rounded bg-muted" />
-                    <div className="h-3 w-24 rounded bg-muted/70" />
-                  </div>
-                </SidebarMenuItem>
-              ))
-            ) : versions.length === 0 ? (
-              <SidebarMenuItem>
-                <div className="p-2 text-sm text-muted-foreground">
-                  No versions available
-                </div>
-              </SidebarMenuItem>
-            ) : (
-              versions.map((v) => {
-                const isActive = selectedVersionId === v.id;
-                const statusLabel = v.status ?? "unknown";
-                const statusColor =
-                  v.status === "completed"
-                    ? "bg-success/10 text-success"
-                    : v.status === "current"
-                    ? "bg-primary/10 text-primary"
-                    : "bg-muted/10 text-muted-foreground";
-
-                return (
-                  <SidebarMenuItem key={v.id}>
-                    <SidebarMenuButton
-                      onClick={() => onSelect(v.id)}
-                      isActive={isActive}
-                      className="justify-between px-3"
-                      title={statusLabel}
-                    >
-                      <div className="truncate text-sm">
-                        <div className="font-medium">{v.version}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {v.progress}% — {v.tasks} tasks
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <div className="w-12">
-                          <Progress
-                            value={v.progress}
-                            className="h-2 rounded-md"
-                          />
-                        </div>
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs ${statusColor}`}
-                        >
-                          {statusLabel}
-                        </span>
-                      </div>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })
-            )}
-          </SidebarMenu>
-        </SidebarGroup>
-      </SidebarContent>
-    </Sidebar>
+      {/* Version Tree */}
+      <div className="p-4">
+        <VersionTree
+          versions={versions}
+          selectedVersionId={selectedVersionId}
+          onSelect={onSelect}
+          loading={loading}
+        />
+      </div>
+    </div>
   );
 };
 
 const Dashboard: React.FC = () => {
   const [overview, setOverview] = useState<DashboardOverviewDto | null>(null);
-  const [recentProjects, setRecentProjects] = useState<RecentProjectDto[]>([]);
-  const [taskDistribution, setTaskDistribution] = useState<
-    TaskDistributionDto[]
+  const [categorizedTasks, setCategorizedTasks] = useState<
+    CategorizedTasksResponseDto[]
   >([]);
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  const [expandedTask, setExpandedTask] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionStatDto[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(
     null
@@ -154,40 +71,47 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [versionsLoading, setVersionsLoading] = useState(false);
 
-  // safely get project id from project context
+  const [recentTasks, setRecentTasks] = useState<TaskResponseDto[]>([]);
+  const [tasksLoading, setTasksLoading] = useState(false);
+
+  const [page, setPage] = useState(1);
+  const pageSize = 5;
+
   const projectCtx = useProject();
+  const { user } = useAuth();
   const projectId: string | undefined =
     projectCtx?.selectedProjectId ?? undefined;
 
   useEffect(() => {
     let mounted = true;
-
     const load = async () => {
       setLoading(true);
       try {
-        const [ov, recent, dist] = await Promise.all([
-          dashboardApi.getOverview(),
-          dashboardApi.getRecentProjects(6),
-          dashboardApi.getTaskDistribution(),
-        ]);
-        if (!mounted) return;
+        const ov = await dashboardApi.getOverview();
         setOverview(ov);
-        setRecentProjects(recent);
-        setTaskDistribution(dist);
+        const companyId = user?.company_id;
+        if (companyId && selectedVersionId) {
+          const categorizedRaw = await taskApi.getTasksByCategory(companyId);
+          if (Array.isArray(categorizedRaw)) {
+            setCategorizedTasks(categorizedRaw);
+          } else {
+            setCategorizedTasks([]);
+          }
+        } else {
+          setCategorizedTasks([]);
+        }
       } catch (err) {
         console.error("Failed to load dashboard data", err);
       } finally {
-        if (mounted) setLoading(false);
+        setLoading(false);
       }
     };
-
     load();
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [user?.company_id, selectedVersionId]);
 
-  // load versions on project change
   useEffect(() => {
     if (!projectId) {
       setVersions([]);
@@ -202,8 +126,24 @@ const Dashboard: React.FC = () => {
       try {
         const rows = await dashboardApi.getProjectVersions(projectId);
         if (!mounted) return;
+
+        const storedVersion = localStorage.getItem(
+          "dashboard_selected_version"
+        );
+
         setVersions(rows);
-        setSelectedVersionId((prev) => prev ?? rows?.[0]?.id ?? null);
+
+        setSelectedVersionId((prev) => {
+          if (prev) return prev;
+          if (storedVersion && rows.some((r) => r.id === storedVersion)) {
+            return storedVersion;
+          }
+          return rows?.[0]?.id ?? null;
+        });
+
+        if (storedVersion) {
+          localStorage.removeItem("dashboard_selected_version");
+        }
       } catch (err) {
         console.error("Failed loading versions", err);
         if (mounted) {
@@ -219,6 +159,52 @@ const Dashboard: React.FC = () => {
       mounted = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    if (!selectedVersionId) {
+      setRecentTasks([]);
+      setPage(1);
+      return;
+    }
+
+    let mounted = true;
+    setTasksLoading(true);
+
+    (async () => {
+      try {
+        const tasks = await taskApi.getByVersion(selectedVersionId);
+        if (!mounted) return;
+
+        // Filter to tasks updated within the last 7 days
+        const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        const recent = tasks
+          .slice()
+          .filter((t) => {
+            if (!t.updated_at) return false;
+            const d = new Date(t.updated_at).getTime();
+            return d >= oneWeekAgo;
+          })
+          .sort(
+            (a, b) =>
+              new Date(b.updated_at).getTime() -
+              new Date(a.updated_at).getTime()
+          );
+
+        if (!mounted) return;
+        setRecentTasks(recent);
+        setPage(1); // reset to first page when version changes
+      } catch (err) {
+        console.error("Failed loading tasks for version", err);
+        if (mounted) setRecentTasks([]);
+      } finally {
+        if (mounted) setTasksLoading(false);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [selectedVersionId]);
 
   const selectedVersion = useMemo(
     () => versions.find((v) => v.id === selectedVersionId) ?? null,
@@ -237,36 +223,23 @@ const Dashboard: React.FC = () => {
     [versions]
   );
 
-  const stats = [
-    {
-      title: "Active Projects",
-      value: overview ? String(overview.total_projects) : "—",
-      icon: FolderOpen,
-      trend: "+2 this week",
-      color: "text-primary",
-    },
-    {
-      title: "Team Members",
-      value: "—",
-      icon: Users,
-      trend: "+5 this month",
-      color: "text-info",
-    },
-    {
-      title: "Completed Tasks",
-      value: overview ? String(overview.completed_tasks) : "—",
-      icon: CheckCircle,
-      trend: "+12 today",
-      color: "text-success",
-    },
-    {
-      title: "Pending Issues",
-      value: overview ? String(overview.pending_tasks) : "—",
-      icon: AlertCircle,
-      trend: "-3 this week",
-      color: "text-warning",
-    },
-  ];
+  const [employeeCount, setEmployeeCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    // Fetch employee count for dashboard stats
+    let mounted = true;
+    dashboardApi
+      .getEmployeeCount()
+      .then((data) => {
+        if (mounted) setEmployeeCount(data.count ?? null);
+      })
+      .catch(() => {
+        if (mounted) setEmployeeCount(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // For bar chart: single-row with two keys so we can render two Bars side-by-side
   const tasksBarData = selectedVersion
@@ -279,127 +252,232 @@ const Dashboard: React.FC = () => {
       ]
     : [];
 
-  return (
-    <SidebarProvider>
-      <div className="flex min-h-screen">
-        {/* Sidebar (fixed by Sidebar primitive) */}
-        <VersionsSidebar
-          versions={versions}
-          selectedVersionId={selectedVersionId}
-          onSelect={(id) => setSelectedVersionId(id)}
-          loading={versionsLoading}
-        />
+  // Derived: filter & paginate recent tasks
+  const recentTasksFiltered = useMemo(() => recentTasks, [recentTasks]);
+  const totalRecent = recentTasksFiltered.length;
+  const totalPages = Math.max(1, Math.ceil(totalRecent / pageSize));
 
-        {/* Main content — offset on md+ to avoid overlapping the fixed sidebar
-            The value 16rem matches the SIDEBAR_WIDTH constant in your sidebar component. */}
-        <div className="flex-1 p-6 space-y-6 fade-in max-w-7xl mx-auto md:ml-[16rem]">
+  // ensure current page is within bounds
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedTasks = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return recentTasksFiltered.slice(start, start + pageSize);
+  }, [recentTasksFiltered, page]);
+
+  // Compute version-specific stats from tasks for selected version
+  const versionTasks = useMemo(() => recentTasksFiltered, [recentTasksFiltered]);
+  const completedTasksCount = versionTasks.filter(
+    (t) => t.status?.toLowerCase() === "completed"
+  ).length;
+  const pendingTasksCount = versionTasks.filter(
+    (t) => t.status?.toLowerCase() === "pending"
+  ).length;
+  const teamMemberIds = useMemo(() => {
+    const ids = new Set<string>();
+    versionTasks.forEach((task) => {
+      // Only aggregate from subtask-level assignments
+      if (Array.isArray(task.subtasks)) {
+        task.subtasks.forEach((sub) => {
+          if (Array.isArray(sub.assignments)) {
+            sub.assignments.forEach((a) => {
+              if (a?.employee_id) ids.add(a.employee_id);
+              // If you expect other keys, add them here
+            });
+          }
+        });
+      }
+    });
+    return Array.from(ids);
+  }, [versionTasks]);
+
+  return (
+    <div className="flex min-h-screen bg-background">
+      {/* Sidebar with better design */}
+      <VersionsSidebar
+        versions={versions}
+        selectedVersionId={selectedVersionId}
+        onSelect={(id) => setSelectedVersionId(id)}
+        loading={versionsLoading}
+      />
+
+      {/* Main content with full width utilization */}
+      <div className="flex-1 overflow-hidden">
+        <div className="h-full p-4 lg:p-6 space-y-6 max-w-none">
           {/* Header */}
-          <div className="flex justify-between items-start">
+          <div className="flex flex-col lg:flex-row lg:justify-between lg:items-start gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-foreground mb-2">
-                Dashboard
+              <h1 className="text-2xl lg:text-3xl font-bold text-foreground mb-2">
+                Project Dashboard
               </h1>
-              <p className="text-muted-foreground">
-                Welcome back! Here's what's happening with your projects.
+              <p className="text-muted-foreground text-sm lg:text-base">
+                Monitor your project progress and team performance
               </p>
             </div>
-            <div className="flex gap-2">
-              <Button variant="hero" size="lg" disabled={loading}>
-                <Download className="h-4 w-4 mr-2" />
-                Generate Report
-              </Button>
-            </div>
           </div>
 
-          {/* Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {stats.map((stat, index) => (
-              <Card
-                key={index}
-                className="card-gradient border-border/50 hover:border-primary/50 transition-colors"
-              >
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">
-                    {stat.title}
-                  </CardTitle>
-                  <stat.icon className={`h-4 w-4 ${stat.color}`} />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-foreground">
-                    {stat.value}
-                  </div>
-                  <div className="flex items-center space-x-2 text-xs text-muted-foreground">
-                    <TrendingUp className="h-3 w-3" />
-                    <span>{stat.trend}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+          {/* Stats Grid - Only real API data, no mock/trend */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+            <Card className="p-4 lg:p-6 hover:shadow-lg transition-all duration-200">
+              <div className="flex items-center justify-between mb-2">
+                <FolderOpen className="h-5 w-5 text-primary" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-2xl font-bold text-foreground">
+                  {overview ? overview.total_projects : "—"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Active Projects
+                </div>
+              </div>
+            </Card>
+            <Card className="p-4 lg:p-6 hover:shadow-lg transition-all duration-200">
+              <div className="flex items-center justify-between mb-2">
+                <Users className="h-5 w-5 text-info" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-2xl font-bold text-foreground">
+                  {teamMemberIds.length}
+                </div>
+                <div className="text-sm text-muted-foreground">Team Members</div>
+              </div>
+            </Card>
+            <Card className="p-4 lg:p-6 hover:shadow-lg transition-all duration-200">
+              <div className="flex items-center justify-between mb-2">
+                <CheckCircle className="h-5 w-5 text-success" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-2xl font-bold text-foreground">
+                  {completedTasksCount}
+                </div>
+                <div className="text-sm text-muted-foreground">Completed Tasks</div>
+              </div>
+            </Card>
+            <Card className="p-4 lg:p-6 hover:shadow-lg transition-all duration-200">
+              <div className="flex items-center justify-between mb-2">
+                <AlertCircle className="h-5 w-5 text-warning" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-2xl font-bold text-foreground">
+                  {pendingTasksCount}
+                </div>
+                <div className="text-sm text-muted-foreground">Pending Issues</div>
+              </div>
+            </Card>
           </div>
 
-          {/* Main grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left column */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Recent Projects */}
+          {/* Main Content Grid - Better space utilization */}
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            {/* Main Content - Takes more space */}
+            <div className="lg:col-span-3 space-y-6">
+              {/* RECENT TASKS (replaces Recent Projects) */}
               <Card className="card-gradient border-border/50">
                 <CardHeader>
                   <CardTitle className="text-foreground">
-                    Recent Projects
+                    Recent Tasks
                   </CardTitle>
                   <CardDescription>
-                    Latest project updates and progress
+                    Most recent tasks for selected version{" "}
+                    {selectedVersion ? `(${selectedVersion.version})` : ""}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {loading ? (
+                  {tasksLoading ? (
                     <div className="text-sm text-muted-foreground">
                       Loading…
                     </div>
-                  ) : recentProjects.length === 0 ? (
+                  ) : totalRecent === 0 ? (
                     <div className="text-sm text-muted-foreground">
-                      No recent projects
+                      No recent tasks for this version
                     </div>
                   ) : (
-                    recentProjects.map((project) => (
-                      <div key={project.id} className="space-y-2">
-                        <div className="flex justify-between items-center">
-                          <h4 className="font-medium text-foreground">
-                            {project.name}
-                          </h4>
-                          <div className="flex items-center space-x-2">
-                            <Badge
-                              variant={
-                                project.latest_status === "completed" ||
-                                project.latest_status ===
-                                  "completed".toLowerCase()
-                                  ? "default"
-                                  : "secondary"
-                              }
-                            >
-                              {project.latest_status || "unknown"}
-                            </Badge>
-                            <span className="text-sm text-muted-foreground">
-                              {project.team_size} members
-                            </span>
+                    <>
+                      {paginatedTasks.map((task) => (
+                        <div key={task.id} className="space-y-2">
+                          <div className="flex justify-between items-center">
+                            <h4 className="font-medium text-foreground">
+                              {task.title}
+                            </h4>
+                            <div className="flex items-center space-x-2">
+                              <Badge
+                                variant={
+                                  task.status === "completed" ||
+                                  task.status === "completed".toLowerCase()
+                                    ? "default"
+                                    : "secondary"
+                                }
+                              >
+                                {task.status || "unknown"}
+                              </Badge>
+                              <span className="text-sm text-muted-foreground">
+                                {task.subtasks?.length ?? 0} subtasks
+                              </span>
+                            </div>
                           </div>
-                        </div>
 
-                        <Progress
-                          value={project.latest_progress}
-                          className="h-2"
-                        />
-                        <div className="text-sm text-muted-foreground">
-                          {project.latest_progress}% complete • Updated{" "}
-                          {new Date(project.updated_at).toLocaleString()}
-                        </div>
-                        {project.description ? (
-                          <div className="text-sm text-muted-foreground line-clamp-2">
-                            {project.description}
+                          <Progress value={task.progress} className="h-2" />
+                          <div className="text-sm text-muted-foreground">
+                            {task.progress}% complete • Updated{" "}
+                            {new Date(task.updated_at).toLocaleString()}
                           </div>
-                        ) : null}
+                          {task.description ? (
+                            <div className="text-sm text-muted-foreground line-clamp-2">
+                              {task.description}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+
+                      {/* Pagination controls */}
+                      <div className="flex items-center justify-between mt-3">
+                        <div className="text-sm text-muted-foreground">
+                          Showing{" "}
+                          {Math.min((page - 1) * pageSize + 1, totalRecent)}-
+                          {Math.min(page * pageSize, totalRecent)} of{" "}
+                          {totalRecent}
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <button
+                            className={`px-3 py-1 rounded-md border text-sm disabled:opacity-50 disabled:cursor-not-allowed`}
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            disabled={page <= 1}
+                          >
+                            Previous
+                          </button>
+
+                          <div className="hidden sm:flex items-center space-x-1">
+                            {Array.from({ length: totalPages }).map((_, i) => {
+                              const pageNum = i + 1;
+                              return (
+                                <button
+                                  key={pageNum}
+                                  onClick={() => setPage(pageNum)}
+                                  className={`px-2 py-1 rounded-md text-sm border ${
+                                    pageNum === page
+                                      ? "bg-muted text-foreground"
+                                      : ""
+                                  }`}
+                                >
+                                  {pageNum}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <button
+                            className={`px-3 py-1 rounded-md border text-sm disabled:opacity-50 disabled:cursor-not-allowed`}
+                            onClick={() =>
+                              setPage((p) => Math.min(totalPages, p + 1))
+                            }
+                            disabled={page >= totalPages}
+                          >
+                            Next
+                          </button>
+                        </div>
                       </div>
-                    ))
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -407,22 +485,16 @@ const Dashboard: React.FC = () => {
               {/* Task Distribution */}
               <Card className="card-gradient border-border/50">
                 <CardHeader>
-                  <CardTitle className="text-foreground">
-                    Task Distribution
-                  </CardTitle>
-                  <CardDescription>Breakdown by category</CardDescription>
+                  <CardTitle className="text-foreground">Task Distribution</CardTitle>
+                  <CardDescription>Breakdown by category, expandable</CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-6">
                   {loading ? (
-                    <div className="text-sm text-muted-foreground">
-                      Loading…
-                    </div>
-                  ) : taskDistribution.length === 0 ? (
-                    <div className="text-sm text-muted-foreground">
-                      No tasks found
-                    </div>
+                    <div className="text-sm text-muted-foreground py-4">Loading…</div>
+                  ) : categorizedTasks.length === 0 ? (
+                    <div className="text-sm text-muted-foreground py-4">No tasks found</div>
                   ) : (
-                    taskDistribution.map((item, idx) => {
+                    categorizedTasks.map((cat, idx) => {
                       const colorClass =
                         idx === 0
                           ? "bg-primary"
@@ -431,38 +503,96 @@ const Dashboard: React.FC = () => {
                           : idx === 2
                           ? "bg-warning"
                           : "bg-success";
-                      const total = taskDistribution.reduce(
-                        (s, t) => s + t.count,
-                        0
+                      // Filter tasks by selectedVersionId
+                      const filteredTasks = cat.tasks.filter(
+                        (task) => task.project_version_id === selectedVersionId
                       );
-                      const pct =
-                        total === 0
-                          ? 0
-                          : Math.round((item.count / total) * 100);
                       return (
-                        <div
-                          key={item.category}
-                          className="flex items-center justify-between"
-                        >
-                          <div className="flex items-center space-x-3">
-                            <div
-                              className={`w-3 h-3 rounded-full ${colorClass}`}
-                            />
-                            <span className="font-medium text-foreground">
-                              {item.category}
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-2">
-                            <span className="text-sm text-muted-foreground">
-                              {item.count} tasks
-                            </span>
-                            <div className="w-24 bg-muted rounded-full h-2">
-                              <div
-                                className={`h-2 rounded-full ${colorClass}`}
-                                style={{ width: `${pct}%` }}
-                              />
+                        <div key={cat.category} className="mb-6">
+                          <div
+                            className="flex items-center justify-between cursor-pointer py-3"
+                            onClick={() =>
+                              setExpandedCategory(
+                                expandedCategory === cat.category ? null : cat.category
+                              )
+                            }
+                          >
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-3 h-3 rounded-full ${colorClass}`} />
+                              <span className="font-medium text-foreground">
+                                {cat.category}
+                              </span>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm text-muted-foreground">
+                                {filteredTasks.length} tasks
+                              </span>
+                              <button className="text-xs px-2 py-1 border rounded">
+                                {expandedCategory === cat.category ? "Collapse" : "Expand"}
+                              </button>
                             </div>
                           </div>
+                          {expandedCategory === cat.category && (
+                            <div className="ml-6 mt-4 space-y-4">
+                              {filteredTasks.length > 0 ? (
+                                filteredTasks.map((task) => (
+                                  <div key={task.id} className="border rounded p-4 bg-muted/50 mb-4">
+                                    <div
+                                      className="flex justify-between items-center cursor-pointer py-2"
+                                      onClick={() =>
+                                        setExpandedTask(
+                                          expandedTask === task.id ? null : task.id
+                                        )
+                                      }
+                                    >
+                                      <div>
+                                        <span className="font-semibold text-foreground">
+                                          {task.title}
+                                        </span>
+                                        <span className="ml-2 text-xs text-muted-foreground">
+                                          ({task.status})
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center space-x-2">
+                                        <Progress
+                                          value={task.progress}
+                                          className="h-2 w-24"
+                                        />
+                                        <span className="text-xs">
+                                          {task.progress}%
+                                        </span>
+                                        <button className="text-xs px-2 py-1 border rounded">
+                                          {expandedTask === task.id
+                                            ? "Hide subtasks"
+                                            : "Show subtasks"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                    {expandedTask === task.id && (
+                                      <div className="ml-4 mt-3 space-y-3">
+                                        {task.subtasks && task.subtasks.length > 0 ? (
+                                          task.subtasks.map((sub) => (
+                                            <div key={sub.id} className="flex items-center space-x-2 py-1">
+                                              <span className="text-sm text-foreground">
+                                                {sub.title}
+                                              </span>
+                                              <Badge variant={sub.completed ? "default" : "secondary"}>
+                                                {sub.completed ? "completed" : "pending"}
+                                              </Badge>
+                                            </div>
+                                          ))
+                                        ) : (
+                                          <div className="text-xs text-muted-foreground py-2">No subtasks</div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))
+                              ) : (
+                                <div className="text-xs text-muted-foreground py-2">No tasks</div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })
@@ -471,8 +601,8 @@ const Dashboard: React.FC = () => {
               </Card>
             </div>
 
-            {/* Right column */}
-            <div className="space-y-6">
+            {/* Right column - Takes less space but still substantial */}
+            <div className="lg:col-span-2 space-y-6">
               <Card className="card-gradient border-border/50">
                 <CardHeader>
                   <CardTitle className="text-foreground">
@@ -541,7 +671,7 @@ const Dashboard: React.FC = () => {
                       config={{
                         progress: { color: "var(--color-progress, #3b82f6)" },
                       }}
-                      className="h-40 !aspect-auto"
+                      className="h-64 !aspect-auto"
                     >
                       <Recharts.LineChart
                         data={progressHistory}
@@ -588,7 +718,7 @@ const Dashboard: React.FC = () => {
                         tasks: { color: "var(--color-tasks, #10b981)" },
                         completed: { color: "var(--color-completed, #06b6d4)" },
                       }}
-                      className="h-40 !aspect-auto"
+                      className="h-64 !aspect-auto"
                     >
                       <Recharts.BarChart
                         data={tasksBarData}
@@ -616,56 +746,11 @@ const Dashboard: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
-
-              {/* fallback analytics */}
-              <Card className="card-gradient border-border/50">
-                <CardHeader>
-                  <CardTitle className="text-foreground">
-                    Project Analytics
-                  </CardTitle>
-                  <CardDescription>Key performance indicators</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">
-                        On-time Delivery
-                      </span>
-                      <span className="text-sm font-medium text-success">
-                        92%
-                      </span>
-                    </div>
-                    <Progress value={92} className="h-1" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">
-                        Resource Allocation
-                      </span>
-                      <span className="text-sm font-medium text-primary">
-                        78%
-                      </span>
-                    </div>
-                    <Progress value={78} className="h-1" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">
-                        Team Productivity
-                      </span>
-                      <span className="text-sm font-medium text-info">85%</span>
-                    </div>
-                    <Progress value={85} className="h-1" />
-                  </div>
-                </CardContent>
-              </Card>
             </div>
           </div>
         </div>
       </div>
-    </SidebarProvider>
+    </div>
   );
 };
 

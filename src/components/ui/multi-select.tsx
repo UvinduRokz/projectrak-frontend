@@ -1,6 +1,6 @@
 import * as React from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Option = { id: string; name: string; email?: string };
@@ -24,6 +24,21 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
   panelClassName,
   ariaLabel = "Multi select",
 }) => {
+  const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const bufferRef = React.useRef("");
+
+  const filtered = React.useMemo(() => {
+    const q = bufferRef.current.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => {
+      return (
+        o.name.toLowerCase().includes(q) ||
+        (o.email && o.email.toLowerCase().includes(q))
+      );
+    });
+  }, [options, query]);
+
   const toggleLocal = (id: string) => {
     if (value.includes(id)) {
       onChange(value.filter((v) => v !== id));
@@ -32,21 +47,77 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     }
   };
 
+  // capture typing while popover is open. We attach a window listener but *only* when
+  // the popover is open, and we ignore typing when some real input/textarea/contentEditable is focused.
+  React.useEffect(() => {
+    if (!open) return;
+
+    const handleKey = (e: KeyboardEvent) => {
+      // ignore modifier combos
+      if (e.ctrlKey || e.metaKey) return;
+
+      const active = document.activeElement as HTMLElement | null;
+      const isEditing =
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.isContentEditable);
+      if (isEditing) return; // don't steal typing when user is using another field
+
+      // printable characters (length === 1) — includes space and punctuation
+      if (e.key.length === 1) {
+        // append character
+        bufferRef.current = bufferRef.current + e.key;
+        setQuery(bufferRef.current);
+        e.preventDefault();
+        return;
+      }
+
+      if (e.key === "Backspace") {
+        bufferRef.current = bufferRef.current.slice(0, -1);
+        setQuery(bufferRef.current);
+        e.preventDefault();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        bufferRef.current = "";
+        setQuery("");
+        e.preventDefault();
+        return;
+      }
+
+      // ignore arrow keys, Enter, Tab, etc. (user asked not to implement arrow navigation)
+    };
+
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) {
+      bufferRef.current = "";
+      setQuery("");
+    }
+  }, [open]);
+
+  const displayedText = placeholder;
+
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"
           aria-haspopup="listbox"
           aria-label={ariaLabel}
           className={cn(
-            "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-10 w-full items-center justify-between rounded-md bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+            open ? "ring-2 ring-ring ring-offset-2" : "",
             triggerClassName
           )}
         >
-          {/* Always show placeholder */}
           <span className="line-clamp-1 text-left text-muted-foreground">
-            {placeholder}
+            {displayedText}
           </span>
 
           <svg
@@ -78,12 +149,12 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           {/* inner scroll container */}
           <div className="max-h-80 overflow-y-auto p-1">
             <div role="listbox" aria-multiselectable="true">
-              {options.length === 0 ? (
+              {filtered.length === 0 ? (
                 <div className="p-2 text-sm text-muted-foreground">
                   No options
                 </div>
               ) : (
-                options.map((opt) => {
+                filtered.map((opt) => {
                   const active = value.includes(opt.id);
                   return (
                     <button
@@ -119,15 +190,43 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
             </div>
           </div>
 
-          <Popover.Close asChild>
-            <button
-              aria-label="Close"
-              className="absolute top-2 right-2 text-xs text-muted-foreground hover:text-foreground"
-              type="button"
-            >
-              ✕
-            </button>
-          </Popover.Close>
+          <div className="flex items-center justify-between gap-2 border-t px-2 py-2">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              {query ? (
+                <>
+                  <span>Filter:</span>
+                  <span className="font-medium">{query}</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Type to filter</span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {query ? (
+                <button
+                  className="rounded px-2 py-1 text-xs hover:bg-muted"
+                  type="button"
+                  onClick={() => {
+                    bufferRef.current = "";
+                    setQuery("");
+                  }}
+                >
+                  Clear
+                </button>
+              ) : null}
+
+              <Popover.Close asChild>
+                <button
+                  aria-label="Close"
+                  className="rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  type="button"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </Popover.Close>
+            </div>
+          </div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

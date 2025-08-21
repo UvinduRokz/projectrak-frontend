@@ -49,7 +49,6 @@ export const dashboardApi = {
     return response.data;
   },
 
-  // NEW
   getRecentProjects: async (limit = 5): Promise<RecentProjectDto[]> => {
     const response: AxiosResponse<RecentProjectDto[]> = await api.get(
       API_PATHS.DASHBOARD_RECENT_PROJECTS,

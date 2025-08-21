@@ -61,7 +61,6 @@ export const ProjectProvider: React.FC<Props> = ({ children }) => {
       setError(null);
       try {
         const created = await projectApi.create(data);
-        // append to list (server is source-of-truth — prefer reloading; but append for speed)
         setProjects((prev) => [created, ...prev]);
         return created;
       } catch (err) {
@@ -104,7 +103,6 @@ export const ProjectProvider: React.FC<Props> = ({ children }) => {
     try {
       await projectApi.delete(id);
       setProjects((prev) => prev.filter((p) => p.id !== id));
-      // if deleted project was selected, clear selection
       setSelectedProjectId((prev) => (prev === id ? null : prev));
     } catch (err) {
       console.error("ProjectProvider.deleteProject error:", err);

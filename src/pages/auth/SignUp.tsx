@@ -235,7 +235,12 @@ const SignUp: React.FC<SignUpProps> = ({ onSwitchToSignIn, onSuccess }) => {
               }) => (
                 <Form className="space-y-6">
                   {/* Company Info */}
-                  <Building className="h-5 w-5 text-primary" />
+                  <div className="flex items-center mb-2">
+                    <Building className="h-5 w-5 text-primary" />
+                    <span className="font-semibold text-lg ml-2">
+                      Company details
+                    </span>
+                  </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div>
                       <Label htmlFor="company_name">Company Name</Label>
@@ -288,7 +293,12 @@ const SignUp: React.FC<SignUpProps> = ({ onSwitchToSignIn, onSuccess }) => {
                   <Separator />
 
                   {/* Admin Account */}
-                  <UserIcon className="h-5 w-5 text-primary" />
+                  <div className="flex items-center mb-2">
+                    <UserIcon className="h-5 w-5 text-primary" />
+                    <span className="font-semibold text-lg ml-2">
+                      Admin account
+                    </span>
+                  </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div>
                       <Label htmlFor="username">Username</Label>
@@ -342,7 +352,12 @@ const SignUp: React.FC<SignUpProps> = ({ onSwitchToSignIn, onSuccess }) => {
                   <Separator />
 
                   {/* Data Source */}
-                  <FileText className="h-5 w-5 text-primary" />
+                  <div className="flex items-center mb-2">
+                    <FileText className="h-5 w-5 text-primary" />
+                    <span className="font-semibold text-lg ml-2">
+                      Employee Data source
+                    </span>
+                  </div>
                   <Tabs
                     value={source}
                     onValueChange={(v) => {

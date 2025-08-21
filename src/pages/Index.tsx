@@ -8,7 +8,7 @@ import Dashboard from "./dashboard/Dashboard";
 import MyTasks from "./tasks/MyTasks";
 import SetupLayer1, { SetupLayer1OnNextData } from "./setup/SetupLayer1";
 import SetupLayer2 from "./setup/SetupLayer2";
-import Navbar from "@/components/NavBar";
+import Navbar from "@/components/Navbar";
 
 type ViewType =
   | "signin"
@@ -32,25 +32,9 @@ const Index: React.FC = () => {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const stored = localStorage.getItem("app_view") as ViewType | null;
-    const allowedForAdmin: ViewType[] = [
-      "projects",
-      "dashboard",
-      "setup1",
-      "setup2",
-    ];
-    const allowedForEmployee: ViewType[] = ["tasks"];
-    if (stored) {
-      if (isAdmin && allowedForAdmin.includes(stored)) {
-        setCurrentView(stored);
-      } else if (!isAdmin && allowedForEmployee.includes(stored)) {
-        setCurrentView(stored);
-      } else {
-        setCurrentView(isAdmin ? "projects" : "tasks");
-      }
-    } else {
-      setCurrentView(isAdmin ? "projects" : "tasks");
-    }
+
+    setCurrentView(isAdmin ? "projects" : "tasks");
+    localStorage.setItem("app_view", isAdmin ? "projects" : "tasks");
 
     if (isAdmin) {
       const companyId = user?.company_id;
@@ -58,11 +42,25 @@ const Index: React.FC = () => {
     }
   }, [isAuthenticated, isAdmin, user, loadProjects]);
 
+  // Reload projects when returning to Projects view
+  useEffect(() => {
+    if (isAuthenticated && isAdmin && currentView === "projects") {
+      const companyId = user?.company_id;
+      loadProjects(companyId);
+    }
+  }, [currentView, isAuthenticated, isAdmin, user, loadProjects]);
+
   useEffect(() => {
     if (isAuthenticated) {
       localStorage.setItem("app_view", currentView);
     }
   }, [currentView, isAuthenticated]);
+
+  useEffect(() => {
+    if (currentView === "setup2" && createdProjectId) {
+      selectProject(createdProjectId);
+    }
+  }, [currentView, createdProjectId, selectProject]);
 
   const handleAuthSuccess = () => {
     const target: ViewType = isAdmin ? "projects" : "tasks";
@@ -99,20 +97,12 @@ const Index: React.FC = () => {
     currentView === "projects" ||
     currentView === "tasks";
 
-  const handleReload = () => {
-    window.location.reload();
-  };
-
   switch (currentView) {
     case "projects":
       return (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <Projects
             onSelectProject={(id) => handleProjectSelect(id)}
@@ -133,11 +123,7 @@ const Index: React.FC = () => {
       return (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <Dashboard />
         </>
@@ -146,11 +132,7 @@ const Index: React.FC = () => {
       return (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <MyTasks />
         </>
@@ -159,11 +141,7 @@ const Index: React.FC = () => {
       return (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <SetupLayer1
             onNext={(data?: SetupLayer1OnNextData) => {
@@ -172,6 +150,10 @@ const Index: React.FC = () => {
               setCurrentView("setup2");
               localStorage.setItem("app_view", "setup2");
             }}
+            onCancel={() => {
+              setCurrentView("projects");
+              localStorage.setItem("app_view", "projects");
+            }}
           />
         </>
       );
@@ -179,20 +161,26 @@ const Index: React.FC = () => {
       return (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <SetupLayer2
             projectId={createdProjectId}
             versionId={createdVersionId}
             onBack={() => {
-              setCurrentView("setup1");
-              localStorage.setItem("app_view", "setup1");
+              setCurrentView("projects");
+              localStorage.setItem("app_view", "projects");
+              setCreatedProjectId(undefined);
+              setCreatedVersionId(undefined);
             }}
-            onComplete={() => {
+            onComplete={(data) => {
+              if (data?.projectId) selectProject(data.projectId);
+              if (data?.versionId) {
+                localStorage.setItem(
+                  "dashboard_selected_version",
+                  data.versionId
+                );
+              }
+
               setCurrentView("dashboard");
               localStorage.setItem("app_view", "dashboard");
             }}
@@ -203,11 +191,7 @@ const Index: React.FC = () => {
       return isAdmin ? (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <Projects
             onSelectProject={(id) => handleProjectSelect(id)}
@@ -226,11 +210,7 @@ const Index: React.FC = () => {
       ) : (
         <>
           {showNavbar && (
-            <Navbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              onReload={handleReload}
-            />
+            <Navbar currentView={currentView} setCurrentView={setCurrentView} />
           )}
           <MyTasks />
         </>
