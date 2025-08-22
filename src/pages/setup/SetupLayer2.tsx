@@ -255,7 +255,7 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [user?.company_id]);
 
   // load versions
   useEffect(() => {
