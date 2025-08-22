@@ -242,7 +242,8 @@ const SetupLayer2: React.FC<SetupLayer2Props> = ({
     let mounted = true;
     (async () => {
       try {
-        const emps = await employeeApi.getAll();
+        const companyId = user?.company_id;
+        const emps = await employeeApi.getAll(companyId);
         if (!mounted) return;
         setEmployees(
           emps.map((e) => ({ id: e.id, name: e.name ?? "", email: e.email }))

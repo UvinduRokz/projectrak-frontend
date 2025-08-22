@@ -24,10 +24,12 @@ api.interceptors.request.use((config) => {
 });
 
 export const employeeApi = {
-  getAll: async (): Promise<EmployeeResponseDto[]> => {
-    const response: AxiosResponse<EmployeeResponseDto[]> = await api.get(
-      API_PATHS.EMPLOYEES
-    );
+  getAll: async (companyId?: string): Promise<EmployeeResponseDto[]> => {
+    let url = API_PATHS.EMPLOYEES;
+    if (companyId) {
+      url += `?companyId=${companyId}`;
+    }
+    const response: AxiosResponse<EmployeeResponseDto[]> = await api.get(url);
     return response.data;
   },
 
